@@ -47,6 +47,13 @@ table.goal-table{min-width:720px;width:100%;table-layout:fixed;font-size:13px}
 .goal-item .row{gap:4px}
 .goal-item button.sm{font-size:11px;padding:4px 7px}
 .goal-count{font-size:11px;color:var(--mut);font-weight:400}
+.tag.pending{background:#fef3c7;color:#92400e}
+.tag.period{background:#e0e7ff;color:#3730a3}
+h3{font-size:15px;margin:16px 0 4px}
+details.goal-archive{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0}
+details.goal-archive>summary{font-size:15px}
+.forced-chip{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:4px 8px;margin:2px 4px 2px 0;font-size:13px;background:#fff}
+.forced-chip.now{border-color:var(--org);background:var(--orgbg);font-weight:700}
 .goal-empty{color:var(--mut);text-align:center;padding:8px 0}
 button{font-size:14px;padding:8px 14px;border:none;border-radius:9px;background:var(--acc);color:#fff;cursor:pointer}
 button.ghost{background:#eef0f4;color:var(--ink)}
@@ -143,6 +150,11 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 <!-- 体組成 -->
 <section class="tab" id="tab-body">
 <div class="row"><h2 class="sp">体組成スコア</h2><button onclick="showForm('body')">＋ 測定を記録</button></div>
+<div class="card">
+<b>強制適用ルール</b>
+<p class="mut" style="margin:4px 0">体組成は一回挑戦すると、向こう二か月は強制適用になります。例えば11月に挑戦したら、12月も強制でやらないといけません。</p>
+<div id="body-forced"></div>
+</div>
 <div class="card">
 <b>クリア条件（前回測定との比較）</b>
 <div class="grid2">
@@ -300,37 +312,73 @@ function saveBackend(){
 /* ---------- 共通部品 ---------- */
 function personOptions(sel){return MEMBERS.map(m=>`<option ${m===sel?"selected":""}>${esc(m)}</option>`).join("");}
 function typeOptions(sel){return Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v}</option>`).join("");}
+function parseYearMonth(str){
+  const m=String(str??"").match(/(20\d{2})\s*[-\/年]\s*(\d{1,2})\s*月?/);
+  if(!m)return null;
+  const y=Number(m[1]),mo=Number(m[2]);
+  return (mo>=1&&mo<=12)?{y,m:mo}:null;
+}
+function goalPeriodLabel(g){
+  const period=String(g.period??"").trim();
+  if(g.type==="monthly"){
+    const ym=parseYearMonth(period);
+    if(ym)return ym.y+"年"+ym.m+"月分";
+    const mm=period.match(/^(\d{1,2})\s*月/);
+    if(mm&&Number(mm[1])>=1&&Number(mm[1])<=12)return Number(mm[1])+"月分";
+    return period;
+  }
+  if(g.type==="half"){
+    const up=period.match(/(20\d{2})[^0-9]*(上期|上半期)/);
+    if(up)return up[1]+"年上期";
+    const down=period.match(/(20\d{2})[^0-9]*(下期|下半期)/);
+    if(down)return down[1]+"年下期";
+    if(/上期|上半期/.test(period))return "上期";
+    if(/下期|下半期/.test(period))return "下期";
+    return period;
+  }
+  if(g.type==="annual"){
+    const y=period.match(/(20\d{2})\s*年度/);
+    if(y)return y[1]+"年度";
+    return period;
+  }
+  return period;
+}
+function goalStatusTag(g){
+  return g.status==="success"?'<span class="tag blue">成功</span>'
+    :g.status==="fail"?'<span class="tag org">失敗</span>'
+    :'<span class="tag pending">挑戦中</span>';
+}
+function goalTags(g){
+  return `<span class="tag">${TYPES[g.type]||esc(g.type)}</span>`
+    +`<span class="tag period">${esc(goalPeriodLabel(g))}</span>`+goalStatusTag(g);
+}
 function goalCard(g){
-  const st=g.status==="success"?'<span class="tag blue">成功</span>':g.status==="fail"?'<span class="tag org">失敗</span>':'<span class="tag">未判定</span>';
   return `<div class="card goal ${g.status}">
-    <div class="row"><b>${esc(g.person)}</b><span class="tag">${TYPES[g.type]||g.type}</span><span class="mut">${esc(g.period)}</span><span class="sp"></span>${st}</div>
+    <div class="row"><b>${esc(g.person)}</b>${goalTags(g)}<span class="sp"></span></div>
     <div>${esc(g.title)} <span class="mut">（${esc(g.kuchisu)}口）</span></div>
     ${g.note?`<div class="mut">${esc(g.note)}</div>`:""}
     <div class="row" style="margin-top:6px">
       <button class="sm blue" onclick="setGoalStatus('${g.id}','success')">成功</button>
       <button class="sm org" onclick="setGoalStatus('${g.id}','fail')">失敗</button>
-      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">未判定に戻す</button>
+      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">挑戦中に戻す</button>
       <button class="sm ghost" onclick="deleteRecord('goals','${g.id}')">削除</button>
     </div></div>`;
 }
 function setGoalStatus(id,st){const g=DB.goals.find(x=>x.id===id);if(g)saveRecord("goals",{...g,status:st});}
 function goalItem(g){
-  const st=g.status==="success"?'<span class="tag blue">成功</span>':g.status==="fail"?'<span class="tag org">失敗</span>':'<span class="tag">未判定</span>';
   return `<div class="goal-item ${g.status}">
-    <div class="row"><span class="mut">${esc(g.period)}</span><span class="sp"></span>${st}</div>
+    <div class="row">${goalTags(g)}</div>
     <div>${esc(g.title)} <span class="mut">（${esc(g.kuchisu)}口）</span></div>
     ${g.note?`<div class="mut">${esc(g.note)}</div>`:""}
     <div class="row" style="margin-top:6px">
       <button class="sm blue" onclick="setGoalStatus('${g.id}','success')">成功</button>
       <button class="sm org" onclick="setGoalStatus('${g.id}','fail')">失敗</button>
-      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">未判定</button>
+      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">挑戦中</button>
       <button class="sm ghost" onclick="deleteRecord('goals','${g.id}')">削除</button>
     </div></div>`;
 }
-function goalTableHtml(goals,filterPerson,filterType){
-  const mainMembers=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
-  const persons=filterPerson?[filterPerson]:mainMembers;
-  const types=filterType?[filterType]:["monthly","half","annual"];
+let goalArchiveOpen={success:false,fail:false};
+function goalTableSectionHtml(goals,persons,types){
   const head=persons.map(p=>`<th>${esc(p)}</th>`).join("");
   const rows=types.map(type=>{
     const cells=persons.map(person=>{
@@ -343,8 +391,26 @@ function goalTableHtml(goals,filterPerson,filterType){
   }).join("");
   return `<div class="goal-table-wrap"><table class="goal-table">
     <colgroup><col style="width:56px">${persons.map(()=>"<col>").join("")}</colgroup>
-    <thead><tr><th>種別</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="mut">横にスクロールすると全員の目標を見られます。各マス内は新しい期間が上です。</p>`;
+    <thead><tr><th>種別</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function goalTableHtml(goals,filterPerson,filterType){
+  const mainMembers=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
+  const persons=filterPerson?[filterPerson]:mainMembers;
+  const types=filterType?[filterType]:["monthly","half","annual"];
+  const pending=goals.filter(g=>g.status!=="success"&&g.status!=="fail");
+  const success=goals.filter(g=>g.status==="success");
+  const fail=goals.filter(g=>g.status==="fail");
+  const archive=(key,label,list)=>`<details class="goal-archive" ${goalArchiveOpen[key]?"open":""}
+      ontoggle="goalArchiveOpen.${key}=this.open">
+    <summary>${label}（${list.length}件）</summary>
+    ${list.length?goalTableSectionHtml(list,persons,types):'<p class="mut">まだありません</p>'}
+    </details>`;
+  return `<h3>挑戦中の目標（${pending.length}件）</h3>`
+    +(pending.length?goalTableSectionHtml(pending,persons,types)
+      :'<div class="card mut">挑戦中の目標はありません</div>')
+    +`<p class="mut">横にスクロールすると全員の目標を見られます。各マス内は新しい期間が上です。成功・失敗した目標は下の項目を開くと一覧で見られます。</p>`
+    +archive("success","成功したやつの一覧",success)
+    +archive("fail","失敗したやつの一覧",fail);
 }
 function penaltyCard(p){
   const st=p.status==="done"?'<span class="tag done">実行済み</span>':'<span class="tag org">未実行</span>';
@@ -573,6 +639,35 @@ function bodyHtml(){
   }).join("");
 }
 
+function bodyForcedHtml(){
+  const now=new Date(),curY=now.getFullYear(),curM=now.getMonth()+1;
+  const key=(y,m)=>y+"-"+String(m).padStart(2,"0");
+  const label=(y,m)=>y+"年"+m+"月";
+  const next=(y,m)=>m===12?{y:y+1,m:1}:{y,m:m+1};
+  return MEMBERS.map(person=>{
+    const challenges=new Map(); /* "YYYY-MM" -> {y,m,sources:Set} */
+    const add=(ym,source)=>{
+      if(!ym)return;
+      const k=key(ym.y,ym.m);
+      if(!challenges.has(k))challenges.set(k,{y:ym.y,m:ym.m,sources:new Set()});
+      challenges.get(k).sources.add(source);
+    };
+    DB.body.filter(b=>b.person===person).forEach(b=>add(parseYearMonth(b.date),"測定記録"));
+    DB.goals.filter(g=>g.person===person&&g.type==="monthly"
+      &&/体組成/.test(String(g.title||"")+String(g.note||"")))
+      .forEach(g=>add(parseYearMonth(g.period),"体組成目標"));
+    if(!challenges.size)
+      return `<div style="margin:6px 0"><b>${esc(person)}</b> <span class="mut">記録から判定できる強制適用月はありません</span></div>`;
+    const list=[...challenges.values()].sort((a,b)=>key(a.y,a.m)<key(b.y,b.m)?-1:1);
+    const chips=list.map(c=>{
+      const n=next(c.y,c.m);
+      const isNow=(c.y===curY&&c.m===curM)||(n.y===curY&&n.m===curM);
+      return `<span class="forced-chip${isNow?" now":""}">${label(c.y,c.m)}挑戦（${[...c.sources].join("・")}）→ ${label(c.y,c.m)}・${n.m}月 強制適用${isNow?"（今月対象）":""}</span>`;
+    }).join("");
+    return `<div style="margin:6px 0"><b>${esc(person)}</b><br>${chips}</div>`;
+  }).join("");
+}
+
 /* ---------- カレンダー ---------- */
 function moveMonth(n){calCursor.setMonth(calCursor.getMonth()+n);render();}
 function calendarHtml(){
@@ -631,6 +726,7 @@ function render(){
   /* 体組成 */
   const th=thresholds();$("th-fat").value=th.fat;$("th-muscle").value=th.muscle;
   $("body-list").innerHTML=bodyHtml();
+  $("body-forced").innerHTML=bodyForcedHtml();
   /* 議題・ルール */
   const open=DB.topics.filter(t=>t.kind==="agenda"&&t.status==="open");
   const rules=DB.topics.filter(t=>t.kind==="rule"||t.status==="decided");
