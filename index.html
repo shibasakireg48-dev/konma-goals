@@ -33,6 +33,21 @@ h2{font-size:16px;margin:18px 0 8px}
 .goal{border-left:6px solid #cbd5e1}
 .goal.success{border-left-color:var(--blue);background:#eff6ff}
 .goal.fail{border-left-color:var(--org);background:#fff7ed}
+.goal-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px;background:#fff;margin:10px 0}
+table.goal-table{min-width:720px;width:100%;table-layout:fixed;font-size:13px}
+.goal-table th,.goal-table td{vertical-align:top;padding:8px}
+.goal-table thead th{text-align:center;font-size:14px}
+.goal-table th:first-child,.goal-table td:first-child{position:sticky;left:0;z-index:1;width:56px;text-align:center;font-weight:700}
+.goal-table thead th:first-child{z-index:2;background:#e5e7eb}
+.goal-table tbody td:first-child{background:#f8fafc}
+.goal-item{border:1px solid var(--line);border-left:6px solid #cbd5e1;border-radius:8px;padding:8px;margin:0 0 8px;background:#fff;word-break:break-word}
+.goal-item:last-child{margin-bottom:0}
+.goal-item.success{border-left-color:var(--blue);background:#eff6ff}
+.goal-item.fail{border-left-color:var(--org);background:#fff7ed}
+.goal-item .row{gap:4px}
+.goal-item button.sm{font-size:11px;padding:4px 7px}
+.goal-count{font-size:11px;color:var(--mut);font-weight:400}
+.goal-empty{color:var(--mut);text-align:center;padding:8px 0}
 button{font-size:14px;padding:8px 14px;border:none;border-radius:9px;background:var(--acc);color:#fff;cursor:pointer}
 button.ghost{background:#eef0f4;color:var(--ink)}
 button.blue{background:var(--blue)}button.org{background:var(--org)}
@@ -299,6 +314,38 @@ function goalCard(g){
     </div></div>`;
 }
 function setGoalStatus(id,st){const g=DB.goals.find(x=>x.id===id);if(g)saveRecord("goals",{...g,status:st});}
+function goalItem(g){
+  const st=g.status==="success"?'<span class="tag blue">成功</span>':g.status==="fail"?'<span class="tag org">失敗</span>':'<span class="tag">未判定</span>';
+  return `<div class="goal-item ${g.status}">
+    <div class="row"><span class="mut">${esc(g.period)}</span><span class="sp"></span>${st}</div>
+    <div>${esc(g.title)} <span class="mut">（${esc(g.kuchisu)}口）</span></div>
+    ${g.note?`<div class="mut">${esc(g.note)}</div>`:""}
+    <div class="row" style="margin-top:6px">
+      <button class="sm blue" onclick="setGoalStatus('${g.id}','success')">成功</button>
+      <button class="sm org" onclick="setGoalStatus('${g.id}','fail')">失敗</button>
+      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">未判定</button>
+      <button class="sm ghost" onclick="deleteRecord('goals','${g.id}')">削除</button>
+    </div></div>`;
+}
+function goalTableHtml(goals,filterPerson,filterType){
+  const mainMembers=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
+  const persons=filterPerson?[filterPerson]:mainMembers;
+  const types=filterType?[filterType]:["monthly","half","annual"];
+  const head=persons.map(p=>`<th>${esc(p)}</th>`).join("");
+  const rows=types.map(type=>{
+    const cells=persons.map(person=>{
+      const items=goals.filter(g=>g.person===person&&g.type===type)
+        .sort((a,b)=>String(b.period).localeCompare(String(a.period),"ja"));
+      return `<td>${items.length?items.map(goalItem).join(""):'<div class="goal-empty">なし</div>'}</td>`;
+    }).join("");
+    const count=goals.filter(g=>g.type===type&&persons.includes(g.person)).length;
+    return `<tr><td>${TYPES[type]}<div class="goal-count">${count}件</div></td>${cells}</tr>`;
+  }).join("");
+  return `<div class="goal-table-wrap"><table class="goal-table">
+    <colgroup><col style="width:56px">${persons.map(()=>"<col>").join("")}</colgroup>
+    <thead><tr><th>種別</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="mut">横にスクロールすると全員の目標を見られます。各マス内は新しい期間が上です。</p>`;
+}
 function penaltyCard(p){
   const st=p.status==="done"?'<span class="tag done">実行済み</span>':'<span class="tag org">未実行</span>';
   return `<div class="card">
@@ -517,9 +564,8 @@ function render(){
   $("home-fines").innerHTML=fineSummaryHtml();
   /* 目標 */
   const fp=$("goal-filter-person").value,ft=$("goal-filter-type").value;
-  const goals=DB.goals.filter(g=>(!fp||g.person===fp)&&(!ft||g.type===ft))
-    .sort((a,b)=>(a.period<b.period?1:-1));
-  $("goal-list").innerHTML=goals.length?goals.map(goalCard).join(""):'<div class="card mut">目標がありません</div>';
+  const goals=DB.goals.filter(g=>(!fp||g.person===fp)&&(!ft||g.type===ft));
+  $("goal-list").innerHTML=goalTableHtml(goals,fp,ft);
   /* 罰符 */
   const ps=$("pen-filter-status").value,pt=$("pen-filter-type").value;
   const pens=DB.penalties.filter(p=>(!ps||p.status===ps)&&(!pt||p.type===pt))
