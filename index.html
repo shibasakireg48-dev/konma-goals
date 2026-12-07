@@ -207,6 +207,14 @@ details.penalty-archive>summary{font-size:15px}
 <div id="body-list"></div>
 </section>
 
+<!-- 体重ベンチ -->
+<section class="tab" id="tab-taiben">
+<div class="row"><h2 class="sp">体重ベンチ</h2><button onclick="showForm('taiben')">＋ 記録を追加</button></div>
+<p class="mut">毎月の報告会で、体重×係数の重量でベンチプレス／スクワットをして、回数×単価がその人の金額になります。各人は他の3人の金額の合計を貯金箱に入れる義務があり、貯金箱の残高に自動で反映されます（「残高反映なし」の記録は、すでに精算済みの分として残高計算から外れます）。</p>
+<div id="taiben-form"></div>
+<div id="taiben-list"></div>
+</section>
+
 <!-- 議題・ルール -->
 <section class="tab" id="tab-topics">
 <div class="row"><h2 class="sp">議題・ルール</h2><button onclick="showForm('topic')">＋ 追加</button></div>
@@ -262,8 +270,8 @@ details.penalty-archive>summary{font-size:15px}
 "use strict";
 const MEMBERS=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
 const TYPES={monthly:"月間",half:"半年",annual:"年間"};
-const COLLECTIONS=["goals","penalties","master","events","body","topics","fines"];
-let DB={goals:[],penalties:[],master:[],events:[],body:[],topics:[],fines:[]};
+const COLLECTIONS=["goals","penalties","master","events","body","topics","fines","taiben"];
+let DB={goals:[],penalties:[],master:[],events:[],body:[],topics:[],fines:[],taiben:[]};
 let calCursor=new Date(); calCursor.setDate(1);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -301,6 +309,10 @@ function sampleData(){
     ],
     fines:[
       {id:"s11",person:"連",date:todayStr(),reason:"（サンプル）月間目標失敗の罰金",amount:-1000,paid:false}
+    ],
+    taiben:[
+      {id:"s12",date:todayStr(),person:"連",exercise:"ベンチプレス",bodyWeight:90,coefficient:1,weight:90,reps:10,unitPrice:500,amount:5000,counted:true,note:"（サンプル）"},
+      {id:"s13",date:todayStr(),person:"西井剛生",exercise:"スクワット",bodyWeight:110,coefficient:1,weight:110,reps:8,unitPrice:500,amount:4000,counted:true,note:"（サンプル）"}
     ]
   };
 }
@@ -344,7 +356,7 @@ function persist(collection,record,deleted){
 }
 
 /* ---------- 戻る（取り消し） ---------- */
-const COLLECTION_LABELS={goals:"目標",penalties:"罰符",master:"罰符マスタ",events:"予定",body:"体組成の測定",topics:"議題・ルール・議事録",fines:"貯金箱の記録"};
+const COLLECTION_LABELS={goals:"目標",penalties:"罰符",master:"罰符マスタ",events:"予定",body:"体組成の測定",topics:"議題・ルール・議事録",fines:"貯金箱の記録",taiben:"体重ベンチの記録"};
 const cloneRecord=record=>record==null?null:JSON.parse(JSON.stringify(record));
 let undoStack=[];
 let undoToastTimer=null;
@@ -663,27 +675,53 @@ function setPenaltyStatus(id,st){
   const p=DB.penalties.find(x=>x.id===id);if(!p)return;
   saveRecord("penalties",{...p,status:st,doneDate:st==="done"?todayStr():""});
 }
+function taibenAmount(r){
+  const a=Number(r.amount);
+  return Number.isFinite(a)&&a!==0?a:Number(r.reps||0)*Number(r.unitPrice||0);
+}
+function taibenCounted(r){
+  return !(r.counted===false||r.counted==="FALSE"||r.counted==="false"||r.counted===0);
+}
+/* 体重ベンチの支払義務: 他の人の金額（残高反映ありの記録分）の合計 */
+function taibenObligation(m){
+  return (DB.taiben||[]).filter(r=>r.person!==m&&taibenCounted(r))
+    .reduce((s,r)=>s+taibenAmount(r),0);
+}
 function fineBalance(m){
-  return DB.fines.filter(f=>f.person===m).reduce((s,f)=>s+Number(f.amount||0),0);
+  return DB.fines.filter(f=>f.person===m).reduce((s,f)=>s+Number(f.amount||0),0)
+    -taibenObligation(m);
 }
 function fineSummaryHtml(){
   return MEMBERS.map(m=>{
-    const bal=fineBalance(m);
+    const finesSum=DB.fines.filter(f=>f.person===m).reduce((s,f)=>s+Number(f.amount||0),0);
+    const obligation=taibenObligation(m);
+    const bal=finesSum-obligation;
     const label=bal>0?'<span class="tag done">入れすぎ</span>':bal<0?'<span class="tag org">未払い</span>':'<span class="tag">精算済み</span>';
-    return `<div class="card row"><b class="sp">${esc(m)}</b>${label}<span class="big ${bal>0?"pos":bal<0?"neg":""}">${yenSigned(bal)}</span></div>`;
+    const breakdown=obligation
+      ?`<div class="mut" style="width:100%">内訳: 貯金箱の記録 ${yenSigned(finesSum)} ／ 体重ベンチ支払義務 −${yen(obligation)}</div>`:"";
+    return `<div class="card row"><b class="sp">${esc(m)}</b>${label}<span class="big ${bal>0?"pos":bal<0?"neg":""}">${yenSigned(bal)}</span>${breakdown}</div>`;
   }).join("");
 }
+/* 罰による口数譲渡（確定分） */
+const KUCHISU_TRANSFERS=[
+  {from:"西井剛生",to:"連",n:1,note:"2026-06月間罰「芝に一口譲渡」"},
+  {from:"三須温希（あつき）",to:"連",n:1,note:"2026-07月間罰「全員に１口譲渡」"},
+  {from:"三須温希（あつき）",to:"西井剛生",n:1,note:"2026-07月間罰「全員に１口譲渡」"},
+  {from:"三須温希（あつき）",to:"布川（ぬの）",n:1,note:"2026-07月間罰「全員に１口譲渡」"},
+  {from:"連",to:"西井剛生",n:1,note:"2026-08月間罰「口数1口無料譲渡」譲渡先は西井（2026-12-07確認）"}
+];
 function kuchisuHtml(){
   const rows=MEMBERS.map(m=>{
     const gs=DB.goals.filter(g=>g.person===m);
     const sum=st=>gs.filter(g=>!st||g.status===st).reduce((s,g)=>s+Number(g.kuchisu||0),0);
-    return `<tr><td><b>${esc(m)}</b></td><td class="big" style="font-size:20px">${sum()}口</td>
+    const adj=KUCHISU_TRANSFERS.reduce((s,t)=>s+(t.to===m?t.n:0)-(t.from===m?t.n:0),0);
+    return `<tr><td><b>${esc(m)}</b></td><td class="big" style="font-size:20px">${sum()+adj}口</td>
+      <td>${sum()}口</td><td>${adj>0?"+"+adj:adj}口</td>
       <td>${sum("success")}口</td><td>${sum("fail")}口</td><td>${sum("pending")}口</td></tr>`;
   }).join("");
   return `<div class="card"><table>
-    <tr><th>メンバー</th><th>現在の口数</th><th>成功分</th><th>失敗分</th><th>未判定分</th></tr>${rows}</table>
-    <p class="mut">集計方法：ルール「目標設定時点で口数を確定して、取得できたものとする」に沿い、設定済み目標（月間・半年・年間）の口数合計を現在の口数としています。成功・失敗・未判定の内訳も併記しています。<br>
-    注記：月間目標は移行時に各1口として登録しています。年間目標10件は口数未記載のため0口で登録されており、口数が決まれば目標タブで修正してください。</p></div>`;
+    <tr><th>メンバー</th><th>現在の口数</th><th>設定口数</th><th>譲渡増減</th><th>成功分</th><th>失敗分</th><th>未判定分</th></tr>${rows}</table>
+    <p class="mut">集計方法：ルール「目標設定時点で口数を確定して、取得できたものとする」に沿い、設定済み目標（月間・半年・年間）の口数合計に、罰による口数譲渡の増減を加えたものを現在の口数としています。</p></div>`;
 }
 
 /* ---------- フォーム ---------- */
@@ -692,7 +730,7 @@ let editingMinutes=null;
 function showForm(kind){
   if(kind!=="minutes")editingMinutes=null;
   openForm=openForm===kind?"":kind;
-  ["goal","penalty","master","event","body","topic","fine","minutes"].forEach(k=>{
+  ["goal","penalty","master","event","body","topic","fine","minutes","taiben"].forEach(k=>{
     const el=$(k+"-form");if(el)el.innerHTML="";
   });
   if(!openForm)return;
@@ -754,6 +792,20 @@ function showForm(kind){
       <div><label>金額（円）</label><input id="f-amount" type="number" min="0"></div></div>
       <label>理由（例: 月間目標失敗・チンチロ／未払い清算）</label><input id="f-reason">
       <div class="row" style="margin-top:10px"><button onclick="submitFine()">追加</button></div></div>`,
+    taiben:`<div class="card"><b>体重ベンチの記録を追加</b>
+      <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${todayStr()}"></div>
+      <div><label>対象者</label><select id="f-person">${personOptions()}</select></div></div>
+      <label>種目</label><select id="f-exercise"><option>ベンチプレス</option><option>スクワット</option></select>
+      <div class="grid2"><div><label>体重（kg）</label><input id="f-bodyWeight" type="number" step="0.1" oninput="calcTaiben()"></div>
+      <div><label>係数（体重に乗じる値）</label><input id="f-coefficient" type="number" step="0.05" value="1" oninput="calcTaiben()"></div></div>
+      <label>重量（kg）＝体重×係数に最も近い2.5kg刻み（手修正可）</label>
+      <input id="f-weight" type="number" step="0.5" oninput="this.dataset.manual='1'">
+      <div class="grid2"><div><label>回数</label><input id="f-reps" type="number" min="0" oninput="calcTaiben()"></div>
+      <div><label>単価（円）</label><input id="f-unitPrice" type="number" min="0" value="500" oninput="calcTaiben()"></div></div>
+      <p class="mut">金額（回数×単価）: <b id="f-taiben-amount">¥0</b></p>
+      <label>メモ</label><input id="f-note">
+      <label style="color:var(--ink)"><input type="checkbox" id="f-counted" checked style="width:auto"> 貯金箱の残高に反映する（すでに精算済みの分はチェックを外す）</label>
+      <div class="row" style="margin-top:10px"><button onclick="submitTaiben()">追加</button></div></div>`,
     minutes:`<div class="card"><b>${editingMinutes?"議事録を編集":"議事録を追加"}</b>
       <input type="hidden" id="f-id" value="${editingMinutes?esc(editingMinutes.id):""}">
       <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${editingMinutes?esc(editingMinutes.date):todayStr()}"></div>
@@ -839,6 +891,57 @@ function editMinutes(id){
   openForm="";showForm("minutes");window.scrollTo(0,0);
 }
 function resolveTopic(id){const t=DB.topics.find(x=>x.id===id);if(t)saveRecord("topics",{...t,kind:"rule",status:"decided"});}
+function calcTaiben(){
+  const bw=Number(val("f-bodyWeight")),coef=Number(val("f-coefficient"));
+  const wEl=$("f-weight");
+  if(wEl&&!wEl.dataset.manual&&bw>0&&coef>0)
+    wEl.value=Math.round(bw*coef/2.5)*2.5;
+  const amtEl=$("f-taiben-amount");
+  if(amtEl)amtEl.textContent=yen(Number(val("f-reps")||0)*Number(val("f-unitPrice")||0));
+}
+function submitTaiben(){
+  if(!val("f-reps"))return alert("回数を入れてください");
+  const reps=Number(val("f-reps")),unitPrice=Number(val("f-unitPrice")||0);
+  saveRecord("taiben",{id:uid(),date:val("f-date"),person:val("f-person"),exercise:val("f-exercise"),
+    bodyWeight:Number(val("f-bodyWeight")||0),coefficient:Number(val("f-coefficient")||1),
+    weight:Number(val("f-weight")||0),reps,unitPrice,amount:reps*unitPrice,
+    counted:$("f-counted")?$("f-counted").checked:true,note:val("f-note")});
+  openForm="";
+}
+function toggleTaibenCounted(id){
+  const r=(DB.taiben||[]).find(x=>x.id===id);if(!r)return;
+  saveRecord("taiben",{...r,counted:!taibenCounted(r)});
+}
+function taibenHtml(){
+  const rows=[...(DB.taiben||[])].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  if(!rows.length)return '<div class="card mut">体重ベンチの記録はまだありません</div>';
+  const months=[...new Set(rows.map(r=>String(r.date||"").slice(0,7)))];
+  return months.map(ym=>{
+    const list=rows.filter(r=>String(r.date||"").slice(0,7)===ym)
+      .sort((a,b)=>MEMBERS.indexOf(a.person)-MEMBERS.indexOf(b.person));
+    const ymLabel=ym.match(/^(\d{4})-(\d{2})$/)?Number(ym.slice(0,4))+"年"+Number(ym.slice(5,7))+"月":ym;
+    const trs=list.map(r=>{
+      const counted=taibenCounted(r);
+      return `<tr><td><b>${esc(r.person)}</b></td><td>${esc(r.exercise)}</td>
+        <td>${esc(r.bodyWeight)}kg×${esc(r.coefficient)}</td><td>${esc(r.weight)}kg</td>
+        <td>${esc(r.reps)}回</td><td>${yen(r.unitPrice)}</td><td><b>${yen(taibenAmount(r))}</b></td>
+        <td>${counted?'<span class="tag blue">残高反映あり</span>':'<span class="tag">残高反映なし</span>'}
+        ${r.note?`<div class="mut">${esc(r.note)}</div>`:""}</td>
+        <td><button class="sm ghost" onclick="toggleTaibenCounted('${r.id}')">${counted?"反映なしにする":"反映ありにする"}</button>
+        <button class="sm ghost" onclick="deleteRecord('taiben','${r.id}')">削除</button></td></tr>`;
+    }).join("");
+    const obligations=MEMBERS.map(m=>{
+      const ob=list.filter(r=>r.person!==m&&taibenCounted(r)).reduce((s,r)=>s+taibenAmount(r),0);
+      return ob?`${esc(m)} ${yen(ob)}`:null;
+    }).filter(Boolean).join("／");
+    return `<div class="card"><b>${esc(ymLabel)}</b>
+      <div style="overflow-x:auto"><table>
+      <tr><th>人</th><th>種目</th><th>体重×係数</th><th>重量</th><th>回数</th><th>単価</th><th>金額</th><th>残高反映</th><th></th></tr>
+      ${trs}</table></div>
+      ${obligations?`<p class="mut">この月の支払義務（他3人の金額合計）: ${obligations}</p>`:'<p class="mut">この月は残高反映ありの記録がないため、支払義務は発生していません。</p>'}
+      </div>`;
+  }).join("");
+}
 
 /* ---------- 体組成スコア ---------- */
 function thresholds(){
@@ -1108,6 +1211,8 @@ function render(){
     <div class="row" style="margin-top:6px"><button class="sm ghost" onclick="editMinutes('${t.id}')">編集</button>
     <button class="sm ghost" onclick="deleteRecord('topics','${t.id}')">削除</button></div></div>`).join("")
     :'<div class="card mut">議事録はまだありません</div>';
+  /* 体重ベンチ */
+  $("taiben-list").innerHTML=taibenHtml();
   /* 貯金箱（符号付き残高） */
   $("fine-summary").innerHTML=fineSummaryHtml();
   const fineRows=[...DB.fines].sort((a,b)=>a.date<b.date?1:-1);
@@ -1121,7 +1226,7 @@ function render(){
 
 /* ---------- タブ ---------- */
 const TABS=[["home","🏠","ホーム"],["goals","🎯","目標"],["penalties","🎲","罰符"],["calendar","📅","予定"],
-  ["body","💪","体組成"],["topics","📝","議題"],["minutes","🗒️","議事録"],["fines","🐷","貯金箱"],["settings","⚙️","設定"]];
+  ["body","💪","体組成"],["taiben","🏋️","体重ベンチ"],["topics","📝","議題"],["minutes","🗒️","議事録"],["fines","🐷","貯金箱"],["settings","⚙️","設定"]];
 $("nav").innerHTML=TABS.map(([k,ic,label])=>`<button data-tab="${k}" onclick="switchTab('${k}')"><span class="ic">${ic}</span>${label}</button>`).join("");
 function switchTab(k){
   document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on",s.id==="tab-"+k));
