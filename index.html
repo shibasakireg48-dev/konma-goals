@@ -120,7 +120,7 @@ details.penalty-archive>summary{font-size:15px}
 <header>
 <div class="head-main">
 <h1>積立コンマ</h1>
-<div class="sub">目標達成ゲーム（連・西井・ぬの・あつき／オブザーバー 田中）</div>
+<div class="sub">目標達成ゲーム（連・西井・ぬの・あつき）</div>
 </div>
 <button id="undo-btn" onclick="undoLast()" disabled>↩ 戻る</button>
 </header>
@@ -245,7 +245,7 @@ details.penalty-archive>summary{font-size:15px}
 </div>
 <div class="card">
 <b>メンバー</b>
-<p class="mut">連／西井剛生／布川（ぬの）／三須温希（あつき）／田中秀平（オブザーバー）<br>年度：4月1日〜3月31日</p>
+<p class="mut">連／西井剛生／布川（ぬの）／三須温希（あつき）<br>年度：4月1日〜3月31日</p>
 </div>
 </section>
 </main>
@@ -260,7 +260,7 @@ details.penalty-archive>summary{font-size:15px}
 
 <script>
 "use strict";
-const MEMBERS=["連","西井剛生","布川（ぬの）","三須温希（あつき）","田中秀平"];
+const MEMBERS=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
 const TYPES={monthly:"月間",half:"半年",annual:"年間"};
 const COLLECTIONS=["goals","penalties","master","events","body","topics","fines"];
 let DB={goals:[],penalties:[],master:[],events:[],body:[],topics:[],fines:[]};
@@ -852,7 +852,7 @@ function saveThresholds(){
   render();
 }
 const BODY_METRICS={weight:"体重",fatMass:"体脂肪量",muscleMass:"筋肉量"};
-const BODY_COLORS={"連":"#2563eb","西井剛生":"#ea580c","布川（ぬの）":"#15803d","三須温希（あつき）":"#9333ea","田中秀平":"#64748b"};
+const BODY_COLORS={"連":"#2563eb","西井剛生":"#ea580c","布川（ぬの）":"#15803d","三須温希（あつき）":"#9333ea"};
 let bodyMetric="weight";
 function setBodyMetric(m){bodyMetric=m;render();}
 function showBodyPoint(el){
