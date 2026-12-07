@@ -97,6 +97,22 @@ table.master-overview{min-width:860px;width:100%;table-layout:fixed;font-size:13
 .master-overview thead th:first-child{z-index:2;background:#e5e7eb}
 .master-cell-line{margin:0 0 6px}.master-cell-line:last-child{margin-bottom:0}
 .master-empty{color:var(--mut);text-align:center}
+.penalty-item{border:1px solid var(--line);border-left:6px solid var(--org);border-radius:8px;padding:8px;margin:0 0 8px;background:#fff;word-break:break-word}
+.penalty-item.done{border-left-color:var(--ok);background:#f0fdf4}
+.penalty-item:last-child{margin-bottom:0}
+.penalty-item .row{gap:4px}
+.penalty-item button.sm{font-size:11px;padding:4px 7px}
+.penalty-cause{font-size:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:5px 7px;margin-top:6px}
+.penalty-item.done .penalty-cause{background:#f8fafc;border-color:var(--line)}
+details.penalty-archive{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0}
+details.penalty-archive>summary{font-size:15px}
+.body-chart-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.body-chart-wrap svg{display:block;width:100%;min-width:520px;height:auto}
+.metric-btns button{margin:0 6px 8px 0}
+.metric-btns button.on{background:var(--blue)}
+.chart-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:6px}
+.chart-legend .sw{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+#body-chart-detail{font-size:13px;color:var(--mut);margin-top:6px;min-height:1.4em}
 @media(max-width:480px){.grid2{grid-template-columns:1fr}}
 </style>
 </head>
@@ -137,7 +153,7 @@ table.master-overview{min-width:860px;width:100%;table-layout:fixed;font-size:13
 <div class="row"><h2 class="sp">罰符リスト</h2><button onclick="showForm('penalty')">＋ 罰符を追加</button></div>
 <div class="row">
 <select id="pen-filter-status" onchange="render()">
-<option value="">状態：すべて</option><option value="pending">未実行</option><option value="done">実行済み</option>
+<option value="">状態：基本表示（実行済みは開閉）</option><option value="pending">未実行のみ</option><option value="done">実行済みのみ</option>
 </select>
 <select id="pen-filter-type" onchange="render()">
 <option value="">種別：すべて</option><option value="monthly">月間</option><option value="half">半年</option><option value="annual">年間</option>
@@ -172,6 +188,7 @@ table.master-overview{min-width:860px;width:100%;table-layout:fixed;font-size:13
 <!-- 体組成 -->
 <section class="tab" id="tab-body">
 <div class="row"><h2 class="sp">体組成スコア</h2><button onclick="showForm('body')">＋ 測定を記録</button></div>
+<div id="body-chart"></div>
 <div class="card">
 <b>強制適用ルール</b>
 <p class="mut" style="margin:4px 0">体組成は一回挑戦すると、向こう二か月は強制適用になります。例えば11月に挑戦したら、12月も強制でやらないといけません。</p>
@@ -549,19 +566,98 @@ function goalTableHtml(goals,filterPerson,filterType){
     +archive("success","成功したやつの一覧",success)
     +archive("fail","失敗したやつの一覧",fail);
 }
-function penaltyCard(p){
-  const st=p.status==="done"?'<span class="tag done">実行済み</span>':'<span class="tag org">未実行</span>';
-  return `<div class="card">
-    <div class="row"><b>${esc(p.person)}</b><span class="tag">${TYPES[p.type]||p.type}</span><span class="mut">${esc(p.period)}</span>
+function periodKey(type,period){
+  const s=String(period??"").trim();
+  if(type==="monthly"){
+    const ym=parseYearMonth(s);
+    if(ym)return ym.y+"-"+String(ym.m).padStart(2,"0");
+    const mm=s.match(/^(\d{1,2})\s*月/);
+    if(mm&&Number(mm[1])>=1&&Number(mm[1])<=12)return "month-"+Number(mm[1]);
+    return s;
+  }
+  if(type==="half"){
+    const y=s.match(/(20\d{2})/);
+    const half=/上期|上半期/.test(s)?"上期":/下期|下半期/.test(s)?"下期":"";
+    if(half)return (y?y[1]:"")+"-"+half;
+    return s;
+  }
+  if(type==="annual"){
+    const y=s.match(/(20\d{2})/);
+    if(y)return y[1]+"年度";
+    return s;
+  }
+  return s;
+}
+function penaltyCauseHtml(p){
+  const key=periodKey(p.type,p.period);
+  const cands=DB.goals.filter(g=>g.person===p.person&&g.type===p.type&&g.status==="fail"
+    &&periodKey(g.type,g.period)===key);
+  if(!cands.length)return '<div class="penalty-cause mut">原因の目標は未特定</div>';
+  const lines=cands.map(g=>`${esc(g.title)}（${esc(goalPeriodLabel(g))} ${TYPES[g.type]||esc(g.type)}目標 失敗）`);
+  if(lines.length===1)return `<div class="penalty-cause">原因: ${lines[0]}</div>`;
+  return `<div class="penalty-cause">原因候補（複数あるため1つに特定できません）:<br>`
+    +lines.map(l=>"・"+l).join("<br>")+"</div>";
+}
+function penaltyItem(p,showPerson){
+  const done=p.status==="done";
+  const st=done?'<span class="tag done">実行済み</span>':'<span class="tag org">未実行</span>';
+  return `<div class="penalty-item${done?" done":""}">
+    <div class="row">${showPerson?`<b>${esc(p.person)}</b>`:""}<span class="tag">${TYPES[p.type]||esc(p.type)}</span><span class="tag period">${esc(goalPeriodLabel(p))}</span>
     ${p.dice?`<span class="tag">出目 ${esc(p.dice)}</span>`:""}<span class="sp"></span>${st}</div>
     <div>${esc(p.content)}</div>
+    ${penaltyCauseHtml(p)}
     <div class="mut">${p.due?"実行予定: "+esc(p.due):""} ${p.doneDate?"実行日: "+esc(p.doneDate):""}</div>
     <div class="row" style="margin-top:6px">
-      ${p.status==="done"
+      ${done
         ?`<button class="sm ghost" onclick="setPenaltyStatus('${p.id}','pending')">未実行に戻す</button>`
         :`<button class="sm" onclick="setPenaltyStatus('${p.id}','done')">実行済みにする</button>`}
       <button class="sm ghost" onclick="deleteRecord('penalties','${p.id}')">削除</button>
     </div></div>`;
+}
+function penaltyCard(p){
+  return `<div class="card">${penaltyItem(p,true)}</div>`;
+}
+let penaltyArchiveOpen=false;
+function penaltyTableSectionHtml(pens,persons,types){
+  const head=persons.map(p=>`<th>${esc(p)}</th>`).join("");
+  const rows=types.map(type=>{
+    const cells=persons.map(person=>{
+      const items=pens.filter(p=>p.person===person&&p.type===type)
+        .sort((a,b)=>periodKey(b.type,b.period).localeCompare(periodKey(a.type,a.period),"ja")
+          ||String(b.due||"").localeCompare(String(a.due||"")));
+      return `<td>${items.length?items.map(p=>penaltyItem(p,false)).join(""):'<div class="goal-empty">なし</div>'}</td>`;
+    }).join("");
+    const count=pens.filter(p=>p.type===type&&persons.includes(p.person)).length;
+    return `<tr><td>${TYPES[type]}<div class="goal-count">${count}件</div></td>${cells}</tr>`;
+  }).join("");
+  return `<div class="goal-table-wrap"><table class="goal-table">
+    <colgroup><col style="width:56px">${persons.map(()=>"<col>").join("")}</colgroup>
+    <thead><tr><th>種別</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function penaltyTableHtml(pens,filterStatus,filterType){
+  const mainMembers=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
+  const extraPersons=[...new Set(pens.map(p=>String(p.person||"")).filter(p=>p&&!mainMembers.includes(p)))];
+  const persons=[...mainMembers,...extraPersons];
+  const types=filterType?[filterType]:["monthly","half","annual"];
+  const pending=pens.filter(p=>p.status!=="done");
+  const done=pens.filter(p=>p.status==="done");
+  if(filterStatus==="done")
+    return `<h3>実行済みの罰符（${done.length}件）</h3>`
+      +(done.length?penaltyTableSectionHtml(done,persons,types)
+        :'<div class="card mut">実行済みの罰符はありません</div>');
+  if(filterStatus==="pending")
+    return `<h3>未実行の罰符（${pending.length}件）</h3>`
+      +(pending.length?penaltyTableSectionHtml(pending,persons,types)
+        :'<div class="card mut">未実行の罰符はありません</div>');
+  return `<h3>未実行の罰符（${pending.length}件）</h3>`
+    +(pending.length?penaltyTableSectionHtml(pending,persons,types)
+      :'<div class="card mut">未実行の罰符はありません</div>')
+    +`<p class="mut">横に人ごと、縦に月間・半年・年間で表示しています。横にスクロールすると全員分を見られます。各罰符の下に、失敗した原因の目標を表示しています。実行済みの罰符は下の項目を開くと一覧で見られます。</p>`
+    +`<details class="penalty-archive" ${penaltyArchiveOpen?"open":""}
+        ontoggle="penaltyArchiveOpen=this.open">
+      <summary>実行済みの罰符一覧（${done.length}件）</summary>
+      ${done.length?penaltyTableSectionHtml(done,persons,types):'<p class="mut">まだありません</p>'}
+      </details>`;
 }
 function setPenaltyStatus(id,st){
   const p=DB.penalties.find(x=>x.id===id);if(!p)return;
@@ -755,6 +851,90 @@ function saveThresholds(){
   pushUndo({kind:"thresholds",before,label:"体組成のクリア条件を変更しました"});
   render();
 }
+const BODY_METRICS={weight:"体重",fatMass:"体脂肪量",muscleMass:"筋肉量"};
+const BODY_COLORS={"連":"#2563eb","西井剛生":"#ea580c","布川（ぬの）":"#15803d","三須温希（あつき）":"#9333ea","田中秀平":"#64748b"};
+let bodyMetric="weight";
+function setBodyMetric(m){bodyMetric=m;render();}
+function showBodyPoint(el){
+  const d=$("body-chart-detail");if(!d)return;
+  d.textContent=el.dataset.person+" "+el.dataset.month+" "+el.dataset.metric+": "+el.dataset.value+"kg";
+}
+function bodyChartHtml(){
+  const metric=bodyMetric,label=BODY_METRICS[metric];
+  const btns=Object.entries(BODY_METRICS).map(([k,v])=>
+    `<button class="ghost sm${k===metric?" on":""}" onclick="setBodyMetric('${k}')">${v}</button>`).join("");
+  const fmt=v=>String(Number(Number(v).toFixed(2)));
+  /* 人×月ごとに集計（同じ月に複数記録があれば日付が新しいものを採用） */
+  const series=MEMBERS.map(person=>{
+    const byMonth=new Map();
+    DB.body.filter(b=>b.person===person)
+      .slice().sort((a,b)=>String(a.date)<String(b.date)?-1:1)
+      .forEach(b=>{
+        const ym=parseYearMonth(b.date);if(!ym)return;
+        const v=Number(b[metric]);
+        if(!Number.isFinite(v)||v<=0)return;
+        byMonth.set(ym.y+"-"+String(ym.m).padStart(2,"0"),{y:ym.y,m:ym.m,value:v});
+      });
+    return {person,points:[...byMonth.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([,p])=>p)};
+  }).filter(s=>s.points.length);
+  const head=`<div class="card"><b>体組成の推移（折れ線グラフ）</b>
+    <div class="metric-btns" style="margin-top:8px">${btns}</div>`;
+  if(!series.length)
+    return head+'<div class="mut">グラフに表示できる測定記録がまだありません</div></div>';
+  const presentKeys=[...new Set(series.flatMap(s=>s.points.map(p=>p.y+"-"+String(p.m).padStart(2,"0"))))].sort();
+  const monthKeys=[];
+  {
+    let [yy,mm]=presentKeys[0].split("-").map(Number);
+    const [ey,em]=presentKeys[presentKeys.length-1].split("-").map(Number);
+    while(yy<ey||(yy===ey&&mm<=em)){
+      monthKeys.push(yy+"-"+String(mm).padStart(2,"0"));
+      mm++;if(mm>12){mm=1;yy++;}
+    }
+  }
+  const monthIndex=new Map(monthKeys.map((k,i)=>[k,i]));
+  const values=series.flatMap(s=>s.points.map(p=>p.value));
+  let min=Math.min(...values),max=Math.max(...values);
+  if(min===max){min-=1;max+=1;}
+  const pad=(max-min)*0.12;min-=pad;max+=pad;
+  const W=720,H=360,L=56,R=18,T=18,B=46;
+  const x=i=>monthKeys.length===1?(L+W-R)/2:L+(W-L-R)*i/(monthKeys.length-1);
+  const y=v=>T+(H-T-B)*(1-(v-min)/(max-min));
+  const tickFmt=v=>(max-min)<6?v.toFixed(1):String(Math.round(v));
+  let svg="";
+  for(let i=0;i<=4;i++){
+    const v=min+(max-min)*i/4,yy=y(v);
+    svg+=`<line x1="${L}" y1="${yy.toFixed(1)}" x2="${W-R}" y2="${yy.toFixed(1)}" stroke="#e2e4ea"/>`
+      +`<text x="${L-6}" y="${(yy+4).toFixed(1)}" text-anchor="end" font-size="12" fill="#6b7280">${tickFmt(v)}</text>`;
+  }
+  svg+=`<text x="${L-6}" y="${T-6}" text-anchor="end" font-size="12" fill="#6b7280">kg</text>`;
+  const step=Math.max(1,Math.ceil(monthKeys.length/8));
+  monthKeys.forEach((k,i)=>{
+    if(i%step!==0&&i!==monthKeys.length-1)return;
+    const [yy,mm]=k.split("-");
+    svg+=`<text x="${x(i).toFixed(1)}" y="${H-B+18}" text-anchor="middle" font-size="12" fill="#6b7280">${yy.slice(2)}/${Number(mm)}</text>`;
+  });
+  series.forEach(s=>{
+    const color=BODY_COLORS[s.person]||"#20242e";
+    const pts=s.points.map(p=>({px:x(monthIndex.get(p.y+"-"+String(p.m).padStart(2,"0"))),py:y(p.value),p}));
+    if(pts.length>1)
+      svg+=`<polyline fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(q=>q.px.toFixed(1)+","+q.py.toFixed(1)).join(" ")}"/>`;
+    pts.forEach(q=>{
+      const month=q.p.y+"年"+q.p.m+"月";
+      svg+=`<circle cx="${q.px.toFixed(1)}" cy="${q.py.toFixed(1)}" r="6" fill="${color}" stroke="#fff" stroke-width="2" style="cursor:pointer"
+        data-person="${esc(s.person)}" data-month="${esc(month)}" data-metric="${esc(label)}" data-value="${fmt(q.p.value)}"
+        onclick="showBodyPoint(this)"><title>${esc(s.person)} ${esc(month)} ${esc(label)}: ${fmt(q.p.value)}kg</title></circle>`;
+    });
+  });
+  const legend=series.map(s=>{
+    const last=s.points[s.points.length-1];
+    return `<span><span class="sw" style="background:${BODY_COLORS[s.person]||"#20242e"}"></span>${esc(s.person)}（最新 ${last.y}年${last.m}月 ${fmt(last.value)}kg）</span>`;
+  }).join("");
+  return head
+    +`<div class="body-chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}の推移グラフ">${svg}</svg></div>`
+    +`<div class="chart-legend">${legend}</div>`
+    +`<div id="body-chart-detail">${esc(label)}の推移です。点に触れる（タップ／ホバー）と数値を確認できます。同じ月に複数記録がある場合は新しい記録を使っています。</div>`
+    +`</div>`;
+}
 function bodyHtml(){
   const th=thresholds();
   return MEMBERS.map(m=>{
@@ -869,7 +1049,7 @@ function render(){
   /* ホーム */
   const hg=DB.goals.filter(g=>g.type==="monthly"&&g.period===ym);
   $("home-goals").innerHTML=hg.length?hg.map(goalCard).join(""):'<div class="card mut">今月の目標はまだありません</div>';
-  const hp=DB.penalties.filter(p=>p.status==="pending");
+  const hp=DB.penalties.filter(p=>p.status!=="done");
   $("home-penalties").innerHTML=hp.length?hp.map(penaltyCard).join(""):'<div class="card mut">未実行の罰符はありません</div>';
   const he=DB.events.filter(e=>e.date>=todayStr()).sort((a,b)=>a.date<b.date?-1:1).slice(0,5);
   $("home-events").innerHTML=he.length?he.map(e=>`<div class="card row"><b>${esc(e.date)}</b><span>${esc(e.title)}</span></div>`).join(""):'<div class="card mut">直近の予定はありません</div>';
@@ -881,9 +1061,8 @@ function render(){
   $("goal-list").innerHTML=goalTableHtml(goals,fp,ft);
   /* 罰符 */
   const ps=$("pen-filter-status").value,pt=$("pen-filter-type").value;
-  const pens=DB.penalties.filter(p=>(!ps||p.status===ps)&&(!pt||p.type===pt))
-    .sort((a,b)=>(a.period<b.period?1:-1));
-  $("penalty-list").innerHTML=pens.length?pens.map(penaltyCard).join(""):'<div class="card mut">罰符がありません</div>';
+  const pens=DB.penalties.filter(p=>(!pt||p.type===pt));
+  $("penalty-list").innerHTML=penaltyTableHtml(pens,ps,pt);
   $("master-overview").innerHTML=masterOverviewHtml();
   const masterRows=DB.master.slice().sort((a,b)=>
     ["monthly","half","annual"].indexOf(a.type)-["monthly","half","annual"].indexOf(b.type)
@@ -906,6 +1085,7 @@ function render(){
     :'<div class="card mut">予定がありません</div>';
   /* 体組成 */
   const th=thresholds();$("th-fat").value=th.fat;$("th-muscle").value=th.muscle;
+  $("body-chart").innerHTML=bodyChartHtml();
   $("body-list").innerHTML=bodyHtml();
   $("body-forced").innerHTML=bodyForcedHtml();
   /* 議題・ルール */
