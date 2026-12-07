@@ -55,6 +55,8 @@ nav .ic{display:block;font-size:18px;line-height:1.1}
 .big{font-size:26px;font-weight:800}
 .score-clear{color:var(--ok);font-weight:800}
 .score-ng{color:var(--org);font-weight:800}
+.pos{color:var(--ok)}.neg{color:#b91c1c}
+.minutes-body{white-space:pre-wrap;word-break:break-word;font-size:14px;background:#fafafa;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}
 details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 .msg{font-size:13px;color:#b91c1c;min-height:1.2em}
 @media(max-width:480px){.grid2{grid-template-columns:1fr}}
@@ -70,10 +72,11 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 
 <!-- ホーム -->
 <section class="tab on" id="tab-home">
+<h2>現在の口数</h2><div id="home-kuchisu"></div>
 <h2>今月の目標</h2><div id="home-goals"></div>
 <h2>未実行の罰符</h2><div id="home-penalties"></div>
 <h2>直近の予定</h2><div id="home-events"></div>
-<h2>貯金箱（獄門疆）へ入れる金額</h2><div id="home-fines"></div>
+<h2>貯金箱（獄門疆）残高</h2><div id="home-fines"></div>
 </section>
 
 <!-- 目標 -->
@@ -146,13 +149,21 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 <h2>決めたルール</h2><div id="topic-rules"></div>
 </section>
 
+<!-- 議事録 -->
+<section class="tab" id="tab-minutes">
+<div class="row"><h2 class="sp">議事録</h2><button onclick="showForm('minutes')">＋ 議事録を追加</button></div>
+<p class="mut">Nottaで録音した成果報告会などの議事録を保管する場所です。日付・タイトル・本文（文字起こしや要約）を貼り付けて保存できます。</p>
+<div id="minutes-form"></div>
+<div id="minutes-list"></div>
+</section>
+
 <!-- 貯金箱 -->
 <section class="tab" id="tab-fines">
-<div class="row"><h2 class="sp">貯金箱（獄門疆）</h2><button onclick="showForm('fine')">＋ 罰金を追加</button></div>
-<p class="mut">各人が「まだ入れていない金額」だけを表示します。入れた金額や貯金箱の総額は表示しません。</p>
+<div class="row"><h2 class="sp">貯金箱（獄門疆）</h2><button onclick="showForm('fine')">＋ 記録を追加</button></div>
+<p class="mut">各人の残高を符号付きで表示します。プラス＝入れすぎている分、マイナス＝未払い分です。貯金箱全体の総額は表示しません。</p>
 <div id="fine-form"></div>
 <div id="fine-summary"></div>
-<h2>未入金の明細</h2><div id="fine-list"></div>
+<h2>明細</h2><div id="fine-list"></div>
 </section>
 
 <!-- 設定 -->
@@ -187,6 +198,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const todayStr=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const yen=n=>"¥"+Number(n||0).toLocaleString("ja-JP");
+const yenSigned=n=>{n=Number(n||0);return (n>0?"+":n<0?"−":"")+"¥"+Math.abs(n).toLocaleString("ja-JP")};
 const backendUrl=()=>localStorage.getItem("konma_backend_url")||"";
 
 /* ---------- サンプルデータ ---------- */
@@ -216,7 +228,7 @@ function sampleData(){
       {id:"s10",kind:"rule",title:"（サンプル）失敗時はチンチロで罰金を決める",detail:"",status:"decided",date:todayStr()}
     ],
     fines:[
-      {id:"s11",person:"連",date:todayStr(),reason:"（サンプル）月間目標失敗",amount:1000,paid:false}
+      {id:"s11",person:"連",date:todayStr(),reason:"（サンプル）月間目標失敗の罰金",amount:-1000,paid:false}
     ]
   };
 }
@@ -305,18 +317,36 @@ function setPenaltyStatus(id,st){
   const p=DB.penalties.find(x=>x.id===id);if(!p)return;
   saveRecord("penalties",{...p,status:st,doneDate:st==="done"?todayStr():""});
 }
+function fineBalance(m){
+  return DB.fines.filter(f=>f.person===m).reduce((s,f)=>s+Number(f.amount||0),0);
+}
 function fineSummaryHtml(){
   return MEMBERS.map(m=>{
-    const unpaid=DB.fines.filter(f=>f.person===m&&!f.paid).reduce((s,f)=>s+Number(f.amount||0),0);
-    return `<div class="card row"><b class="sp">${esc(m)}</b><span class="big">${yen(unpaid)}</span></div>`;
+    const bal=fineBalance(m);
+    const label=bal>0?'<span class="tag done">入れすぎ</span>':bal<0?'<span class="tag org">未払い</span>':'<span class="tag">精算済み</span>';
+    return `<div class="card row"><b class="sp">${esc(m)}</b>${label}<span class="big ${bal>0?"pos":bal<0?"neg":""}">${yenSigned(bal)}</span></div>`;
   }).join("");
+}
+function kuchisuHtml(){
+  const rows=MEMBERS.map(m=>{
+    const gs=DB.goals.filter(g=>g.person===m);
+    const sum=st=>gs.filter(g=>!st||g.status===st).reduce((s,g)=>s+Number(g.kuchisu||0),0);
+    return `<tr><td><b>${esc(m)}</b></td><td class="big" style="font-size:20px">${sum()}口</td>
+      <td>${sum("success")}口</td><td>${sum("fail")}口</td><td>${sum("pending")}口</td></tr>`;
+  }).join("");
+  return `<div class="card"><table>
+    <tr><th>メンバー</th><th>現在の口数</th><th>成功分</th><th>失敗分</th><th>未判定分</th></tr>${rows}</table>
+    <p class="mut">集計方法：ルール「目標設定時点で口数を確定して、取得できたものとする」に沿い、設定済み目標（月間・半年・年間）の口数合計を現在の口数としています。成功・失敗・未判定の内訳も併記しています。<br>
+    注記：月間目標は移行時に各1口として登録しています。年間目標10件は口数未記載のため0口で登録されており、口数が決まれば目標タブで修正してください。</p></div>`;
 }
 
 /* ---------- フォーム ---------- */
 let openForm="";
+let editingMinutes=null;
 function showForm(kind){
+  if(kind!=="minutes")editingMinutes=null;
   openForm=openForm===kind?"":kind;
-  ["goal","penalty","master","event","body","topic","fine"].forEach(k=>{
+  ["goal","penalty","master","event","body","topic","fine","minutes"].forEach(k=>{
     const el=$(k+"-form");if(el)el.innerHTML="";
   });
   if(!openForm)return;
@@ -366,12 +396,22 @@ function showForm(kind){
       <label>タイトル</label><input id="f-title">
       <label>詳細</label><textarea id="f-detail" rows="3"></textarea>
       <div class="row" style="margin-top:10px"><button onclick="submitTopic()">追加</button></div></div>`,
-    fine:`<div class="card"><b>罰金を追加</b>
+    fine:`<div class="card"><b>貯金箱の記録を追加</b>
       <label>対象者</label><select id="f-person">${personOptions()}</select>
+      <label>種類</label><select id="f-kind">
+        <option value="fine">罰金の発生（残高マイナス）</option>
+        <option value="deposit">貯金箱に入れた（残高プラス）</option></select>
       <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${todayStr()}"></div>
       <div><label>金額（円）</label><input id="f-amount" type="number" min="0"></div></div>
-      <label>理由（例: 月間目標失敗・チンチロ）</label><input id="f-reason">
-      <div class="row" style="margin-top:10px"><button onclick="submitFine()">追加</button></div></div>`
+      <label>理由（例: 月間目標失敗・チンチロ／未払い清算）</label><input id="f-reason">
+      <div class="row" style="margin-top:10px"><button onclick="submitFine()">追加</button></div></div>`,
+    minutes:`<div class="card"><b>${editingMinutes?"議事録を編集":"議事録を追加"}</b>
+      <input type="hidden" id="f-id" value="${editingMinutes?esc(editingMinutes.id):""}">
+      <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${editingMinutes?esc(editingMinutes.date):todayStr()}"></div>
+      <div><label>タイトル</label><input id="f-title" value="${editingMinutes?esc(editingMinutes.title):""}" placeholder="例: 成果報告会"></div></div>
+      <label>本文（Nottaの要約・文字起こしなど）</label>
+      <textarea id="f-detail" rows="12" placeholder="ここに議事録本文を貼り付け">${editingMinutes?esc(editingMinutes.detail):""}</textarea>
+      <div class="row" style="margin-top:10px"><button onclick="submitMinutes()">${editingMinutes?"保存":"追加"}</button></div></div>`
   };
   $(kind+"-form").innerHTML=forms[kind]||"";
 }
@@ -400,8 +440,15 @@ function submitTopic(){if(!val("f-title"))return alert("タイトルを入れて
   const kind=val("f-kind");
   saveRecord("topics",{id:uid(),kind,title:val("f-title"),detail:val("f-detail"),status:kind==="rule"?"decided":"open",date:todayStr()});openForm="";}
 function submitFine(){if(!val("f-amount"))return alert("金額を入れてください");
-  saveRecord("fines",{id:uid(),person:val("f-person"),date:val("f-date"),reason:val("f-reason"),amount:Number(val("f-amount")),paid:false});openForm="";}
-function markFinePaid(id){const f=DB.fines.find(x=>x.id===id);if(f&&confirm("貯金箱に入れたことにしますか？（金額は表示されなくなります）"))saveRecord("fines",{...f,paid:true});}
+  const amt=Math.abs(Number(val("f-amount")))*(val("f-kind")==="deposit"?1:-1);
+  saveRecord("fines",{id:uid(),person:val("f-person"),date:val("f-date"),reason:val("f-reason"),amount:amt,paid:false});openForm="";}
+function submitMinutes(){if(!val("f-title"))return alert("タイトルを入れてください");
+  saveRecord("topics",{id:val("f-id")||uid(),kind:"議事録",title:val("f-title"),detail:val("f-detail"),status:"minutes",date:val("f-date")});
+  editingMinutes=null;openForm="";}
+function editMinutes(id){
+  editingMinutes=DB.topics.find(x=>x.id===id)||null;
+  openForm="";showForm("minutes");window.scrollTo(0,0);
+}
 function resolveTopic(id){const t=DB.topics.find(x=>x.id===id);if(t)saveRecord("topics",{...t,kind:"rule",status:"decided"});}
 
 /* ---------- 体組成スコア ---------- */
@@ -466,6 +513,7 @@ function render(){
   $("home-penalties").innerHTML=hp.length?hp.map(penaltyCard).join(""):'<div class="card mut">未実行の罰符はありません</div>';
   const he=DB.events.filter(e=>e.date>=todayStr()).sort((a,b)=>a.date<b.date?-1:1).slice(0,5);
   $("home-events").innerHTML=he.length?he.map(e=>`<div class="card row"><b>${esc(e.date)}</b><span>${esc(e.title)}</span></div>`).join(""):'<div class="card mut">直近の予定はありません</div>';
+  $("home-kuchisu").innerHTML=kuchisuHtml();
   $("home-fines").innerHTML=fineSummaryHtml();
   /* 目標 */
   const fp=$("goal-filter-person").value,ft=$("goal-filter-type").value;
@@ -506,20 +554,28 @@ function render(){
     ${t.detail?`<div class="mut">${esc(t.detail)}</div>`:""}
     <div class="row" style="margin-top:6px"><button class="sm ghost" onclick="deleteRecord('topics','${t.id}')">削除</button></div></div>`).join("")
     :'<div class="card mut">ルールはまだありません</div>';
-  /* 貯金箱（未入金のみ表示） */
+  /* 議事録 */
+  const mins=DB.topics.filter(t=>t.kind==="議事録").sort((a,b)=>a.date<b.date?1:-1);
+  $("minutes-list").innerHTML=mins.length?mins.map(t=>`<div class="card">
+    <div class="row"><b>${esc(t.date)}</b><span class="sp"><b>${esc(t.title)}</b></span></div>
+    ${t.detail?`<details><summary>本文を開く</summary><div class="minutes-body">${esc(t.detail)}</div></details>`:'<div class="mut">本文なし</div>'}
+    <div class="row" style="margin-top:6px"><button class="sm ghost" onclick="editMinutes('${t.id}')">編集</button>
+    <button class="sm ghost" onclick="deleteRecord('topics','${t.id}')">削除</button></div></div>`).join("")
+    :'<div class="card mut">議事録はまだありません</div>';
+  /* 貯金箱（符号付き残高） */
   $("fine-summary").innerHTML=fineSummaryHtml();
-  const unpaid=DB.fines.filter(f=>!f.paid).sort((a,b)=>a.date<b.date?-1:1);
-  $("fine-list").innerHTML=unpaid.length?unpaid.map(f=>`<div class="card row">
-    <b>${esc(f.person)}</b><span class="mut">${esc(f.date)}</span><span class="sp">${esc(f.reason)}</span><b>${yen(f.amount)}</b>
-    <button class="sm" onclick="markFinePaid('${f.id}')">入れた</button>
+  const fineRows=[...DB.fines].sort((a,b)=>a.date<b.date?1:-1);
+  $("fine-list").innerHTML=fineRows.length?fineRows.map(f=>`<div class="card row">
+    <b>${esc(f.person)}</b><span class="mut">${esc(f.date)}</span><span class="sp">${esc(f.reason)}</span>
+    <b class="${Number(f.amount)>0?"pos":Number(f.amount)<0?"neg":""}">${yenSigned(f.amount)}</b>
     <button class="sm ghost" onclick="deleteRecord('fines','${f.id}')">削除</button></div>`).join("")
-    :'<div class="card mut">未入金はありません</div>';
+    :'<div class="card mut">明細はありません</div>';
   $("backend-url").value=backendUrl();
 }
 
 /* ---------- タブ ---------- */
 const TABS=[["home","🏠","ホーム"],["goals","🎯","目標"],["penalties","🎲","罰符"],["calendar","📅","予定"],
-  ["body","💪","体組成"],["topics","📝","議題"],["fines","🐷","貯金箱"],["settings","⚙️","設定"]];
+  ["body","💪","体組成"],["topics","📝","議題"],["minutes","🗒️","議事録"],["fines","🐷","貯金箱"],["settings","⚙️","設定"]];
 $("nav").innerHTML=TABS.map(([k,ic,label])=>`<button data-tab="${k}" onclick="switchTab('${k}')"><span class="ic">${ic}</span>${label}</button>`).join("");
 function switchTab(k){
   document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on",s.id==="tab-"+k));
