@@ -120,7 +120,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 <div id="penalty-list"></div>
 <details>
 <summary>罰符マスタ（出目→罰符の対応表）</summary>
-<p class="mut">同じ出目でも人によって・回数によって罰符が変わる場合は、対象者と回数を指定して登録する。罰符を追加するとき、種別・出目・対象者・回数に合うマスタがあれば内容が自動で入る。</p>
+<p class="mut">同じ出目でも人によって・回数によって罰符が変わる場合は、対象者と回数を指定して登録する。罰符を追加するとき、出目の数字を入れると種別・対象者・回数に合うマスタから内容が自動で入る。プルダウンでマスタから選ぶこともできる。</p>
 <button class="ghost" onclick="showForm('master')">＋ マスタを追加</button>
 <div id="master-form"></div>
 <div id="master-list"></div>
@@ -409,11 +409,14 @@ function showForm(kind){
       <div class="row" style="margin-top:10px"><button onclick="submitGoal()">追加</button></div></div>`,
     penalty:`<div class="card"><b>罰符を追加</b>
       <label>対象者</label><select id="f-person" onchange="applyMaster()">${personOptions()}</select>
-      <div class="grid2"><div><label>種別</label><select id="f-type" onchange="applyMaster()">${typeOptions("monthly")}</select></div>
+      <div class="grid2"><div><label>種別</label><select id="f-type" onchange="refreshMasterSelect();applyMaster()">${typeOptions("monthly")}</select></div>
       <div><label>期間（例: ${ym}）</label><input id="f-period" value="${ym}"></div></div>
-      <div class="grid2"><div><label>出目・数字</label><input id="f-dice" oninput="applyMaster()"></div>
+      <div class="grid2"><div><label>出目・数字（入れると罰符が自動で出ます）</label><input id="f-dice" oninput="applyMaster(true)"></div>
       <div><label>何回目か</label><input id="f-count" type="number" value="1" min="1" onchange="applyMaster()"></div></div>
-      <label>罰符の内容（マスタから自動入力・編集可）</label><input id="f-content">
+      <label>罰符マスタから選ぶ（プルダウン）</label>
+      <select id="f-master-select" onchange="pickMaster()">${masterOptions("monthly")}</select>
+      <div id="f-master-msg" class="mut" style="margin-top:4px"></div>
+      <label>罰符の内容（自動入力・プルダウン選択・手入力で上書き可）</label><input id="f-content">
       <label>実行予定日</label><input id="f-due" type="date">
       <div class="row" style="margin-top:10px"><button onclick="submitPenalty()">追加</button></div></div>`,
     master:`<div class="card"><b>罰符マスタを追加</b>
@@ -461,19 +464,59 @@ function showForm(kind){
       <div class="row" style="margin-top:10px"><button onclick="submitMinutes()">${editingMinutes?"保存":"追加"}</button></div></div>`
   };
   $(kind+"-form").innerHTML=forms[kind]||"";
+  if(kind==="penalty")lastAutoContent="";
 }
 function val(id){const e=$(id);return e?e.value.trim():"";}
 function submitGoal(){if(!val("f-title"))return alert("目標内容を入れてください");
   saveRecord("goals",{id:uid(),person:val("f-person"),type:val("f-type"),period:val("f-period"),title:val("f-title"),kuchisu:Number(val("f-kuchisu")||0),status:"pending",note:val("f-note")});openForm="";}
-function applyMaster(){
+let lastAutoContent="";
+function masterLabel(m){
+  return `出目 ${m.dice}｜${m.person||"全員共通"}｜${Number(m.count)>=2?"2回目以降":"1回目"}｜${m.content}`;
+}
+function masterOptions(type){
+  const list=DB.master.filter(m=>m.type===type)
+    .slice().sort((a,b)=>String(a.dice).localeCompare(String(b.dice),"ja",{numeric:true})
+      ||String(a.person||"").localeCompare(String(b.person||""),"ja")
+      ||Number(a.count)-Number(b.count));
+  if(!list.length)return `<option value="">（${TYPES[type]||type}のマスタがありません）</option>`;
+  return `<option value="">― マスタから選ぶ ―</option>`
+    +list.map(m=>`<option value="${esc(m.id)}">${esc(masterLabel(m))}</option>`).join("");
+}
+function refreshMasterSelect(){
+  const sel=$("f-master-select");if(!sel)return;
+  sel.innerHTML=masterOptions(val("f-type"));
+}
+function setMasterMsg(text){const el=$("f-master-msg");if(el)el.textContent=text||"";}
+function applyMaster(force){
   const type=val("f-type"),dice=val("f-dice"),person=val("f-person"),count=Number(val("f-count")||1);
-  if(!dice)return;
+  const contentEl=$("f-content"),sel=$("f-master-select");
+  if(!dice){setMasterMsg("");if(sel)sel.value="";return;}
   const cands=DB.master.filter(m=>m.type===type&&String(m.dice)===dice);
-  const pick=cands.find(m=>m.person===person&&Number(m.count)===count)
-    ||cands.find(m=>m.person===person&&Number(m.count)<=count)
-    ||cands.find(m=>!m.person&&Number(m.count)===count)
-    ||cands.find(m=>!m.person&&Number(m.count)<=count);
-  if(pick&&$("f-content"))$("f-content").value=pick.content;
+  const bestIn=group=>group.filter(m=>Number(m.count)<=count)
+    .sort((a,b)=>Number(b.count)-Number(a.count))[0];
+  const pick=bestIn(cands.filter(m=>m.person===person))
+    ||bestIn(cands.filter(m=>!m.person));
+  if(!pick){
+    if(sel)sel.value="";
+    setMasterMsg(`マスタに該当する罰符がありません（${TYPES[type]||type}・出目 ${dice}）。内容は手入力してください。`);
+    return;
+  }
+  if(sel)sel.value=pick.id;
+  const manuallyEdited=contentEl&&contentEl.value&&contentEl.value!==lastAutoContent;
+  if(contentEl&&(!manuallyEdited||force)){
+    contentEl.value=pick.content;lastAutoContent=pick.content;
+    setMasterMsg("マスタから自動入力しました（手入力で上書きできます）。");
+  }else{
+    setMasterMsg(`マスタの候補: ${pick.content}（手入力した内容を保持しています）`);
+  }
+}
+function pickMaster(){
+  const sel=$("f-master-select");if(!sel||!sel.value)return;
+  const m=DB.master.find(x=>String(x.id)===sel.value);if(!m)return;
+  if($("f-dice"))$("f-dice").value=m.dice;
+  if($("f-count"))$("f-count").value=Number(m.count)>=2?2:1;
+  if($("f-content")){$("f-content").value=m.content;lastAutoContent=m.content;}
+  setMasterMsg("マスタから選択しました（手入力で上書きできます）。");
 }
 function submitPenalty(){if(!val("f-content"))return alert("罰符の内容を入れてください");
   saveRecord("penalties",{id:uid(),person:val("f-person"),type:val("f-type"),period:val("f-period"),dice:val("f-dice"),content:val("f-content"),status:"pending",due:val("f-due"),doneDate:""});openForm="";}
