@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#20242e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="積立コンマ">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>積立コンマ 目標達成ゲーム</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#20242e;--mut:#6b7280;--line:#e2e4ea;--blue:#2563eb;--bluebg:#dbeafe;--org:#ea580c;--orgbg:#ffedd5;--ok:#15803d;--acc:#20242e}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;margin:0;background:var(--bg);color:var(--ink);line-height:1.55;padding-bottom:76px}
+header{background:var(--acc);color:#fff;padding:14px 16px;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0}
+header .sub{font-size:12px;opacity:.8}
+#modebar{font-size:12px;padding:6px 16px;background:#fef3c7;color:#92400e;display:none}
+main{max-width:760px;margin:0 auto;padding:14px 14px 30px}
+section.tab{display:none}section.tab.on{display:block}
+h2{font-size:16px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sp{flex:1}
+.mut{color:var(--mut);font-size:13px}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:#eef0f4}
+.tag.blue{background:var(--bluebg);color:var(--blue)}
+.tag.org{background:var(--orgbg);color:var(--org)}
+.tag.done{background:#dcfce7;color:var(--ok)}
+.goal{border-left:6px solid #cbd5e1}
+.goal.success{border-left-color:var(--blue);background:#eff6ff}
+.goal.fail{border-left-color:var(--org);background:#fff7ed}
+button{font-size:14px;padding:8px 14px;border:none;border-radius:9px;background:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:#eef0f4;color:var(--ink)}
+button.blue{background:var(--blue)}button.org{background:var(--org)}
+button.sm{font-size:12px;padding:5px 10px}
+input,select,textarea{font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;width:100%;background:#fff}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
+th{background:#eef0f4}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:5}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:10px 0 8px;font-size:11px}
+nav button.on{color:var(--ink);font-weight:700;box-shadow:inset 0 3px 0 var(--acc)}
+nav .ic{display:block;font-size:18px;line-height:1.1}
+.cal td{height:64px;vertical-align:top;width:14.28%;padding:4px;font-size:12px}
+.cal td.today{outline:2px solid var(--acc);outline-offset:-2px}
+.cal .d{color:var(--mut)}
+.ev{display:block;border-radius:5px;padding:1px 4px;margin-top:2px;font-size:11px;background:#e0e7ff}
+.ev.penalty{background:var(--orgbg)}.ev.deadline{background:#fee2e2}.ev.meet{background:#dcfce7}
+.big{font-size:26px;font-weight:800}
+.score-clear{color:var(--ok);font-weight:800}
+.score-ng{color:var(--org);font-weight:800}
+details{margin:8px 0}summary{cursor:pointer;font-weight:700}
+.msg{font-size:13px;color:#b91c1c;min-height:1.2em}
+@media(max-width:480px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<h1>積立コンマ</h1>
+<div class="sub">目標達成ゲーム（連・西井・ぬの・あつき／オブザーバー 田中）</div>
+</header>
+<div id="modebar"></div>
+<main>
+
+<!-- ホーム -->
+<section class="tab on" id="tab-home">
+<h2>今月の目標</h2><div id="home-goals"></div>
+<h2>未実行の罰符</h2><div id="home-penalties"></div>
+<h2>直近の予定</h2><div id="home-events"></div>
+<h2>貯金箱（獄門疆）へ入れる金額</h2><div id="home-fines"></div>
+</section>
+
+<!-- 目標 -->
+<section class="tab" id="tab-goals">
+<div class="row"><h2 class="sp">目標</h2><button onclick="showForm('goal')">＋ 目標を追加</button></div>
+<div class="row">
+<select id="goal-filter-person" onchange="render()"></select>
+<select id="goal-filter-type" onchange="render()">
+<option value="">種別：すべて</option><option value="monthly">月間</option><option value="half">半年</option><option value="annual">年間</option>
+</select></div>
+<div id="goal-form"></div>
+<div id="goal-list"></div>
+</section>
+
+<!-- 罰符 -->
+<section class="tab" id="tab-penalties">
+<div class="row"><h2 class="sp">罰符リスト</h2><button onclick="showForm('penalty')">＋ 罰符を追加</button></div>
+<div class="row">
+<select id="pen-filter-status" onchange="render()">
+<option value="">状態：すべて</option><option value="pending">未実行</option><option value="done">実行済み</option>
+</select>
+<select id="pen-filter-type" onchange="render()">
+<option value="">種別：すべて</option><option value="monthly">月間</option><option value="half">半年</option><option value="annual">年間</option>
+</select></div>
+<div id="penalty-form"></div>
+<div id="penalty-list"></div>
+<details>
+<summary>罰符マスタ（出目→罰符の対応表）</summary>
+<p class="mut">同じ出目でも人によって・回数によって罰符が変わる場合は、対象者と回数を指定して登録する。罰符を追加するとき、種別・出目・対象者・回数に合うマスタがあれば内容が自動で入る。</p>
+<button class="ghost" onclick="showForm('master')">＋ マスタを追加</button>
+<div id="master-form"></div>
+<div id="master-list"></div>
+</details>
+</section>
+
+<!-- カレンダー -->
+<section class="tab" id="tab-calendar">
+<div class="row"><h2 class="sp">スケジュール</h2><button onclick="showForm('event')">＋ 予定を追加</button></div>
+<div class="row">
+<button class="ghost sm" onclick="moveMonth(-1)">◀ 前月</button>
+<b id="cal-title" class="sp" style="text-align:center"></b>
+<button class="ghost sm" onclick="moveMonth(1)">翌月 ▶</button>
+</div>
+<div id="event-form"></div>
+<div id="cal"></div>
+<h2>予定リスト</h2><div id="event-list"></div>
+</section>
+
+<!-- 体組成 -->
+<section class="tab" id="tab-body">
+<div class="row"><h2 class="sp">体組成スコア</h2><button onclick="showForm('body')">＋ 測定を記録</button></div>
+<div class="card">
+<b>クリア条件（前回測定との比較）</b>
+<div class="grid2">
+<div><label>体脂肪量の減少幅（kg以上でクリア）</label><input type="number" step="0.1" id="th-fat"></div>
+<div><label>筋肉量の増加幅（kg以上でクリア）</label><input type="number" step="0.1" id="th-muscle"></div>
+</div>
+<p class="mut">どちらか一方でも達成すればクリア、など運用に合わせて判定表示を見てください。条件はこの端末に保存されます。</p>
+<button class="ghost" onclick="saveThresholds()">条件を保存</button>
+</div>
+<div id="body-form"></div>
+<div id="body-list"></div>
+</section>
+
+<!-- 議題・ルール -->
+<section class="tab" id="tab-topics">
+<div class="row"><h2 class="sp">議題・ルール</h2><button onclick="showForm('topic')">＋ 追加</button></div>
+<div id="topic-form"></div>
+<h2>未解決の議題</h2><div id="topic-open"></div>
+<h2>決めたルール</h2><div id="topic-rules"></div>
+</section>
+
+<!-- 貯金箱 -->
+<section class="tab" id="tab-fines">
+<div class="row"><h2 class="sp">貯金箱（獄門疆）</h2><button onclick="showForm('fine')">＋ 罰金を追加</button></div>
+<p class="mut">各人が「まだ入れていない金額」だけを表示します。入れた金額や貯金箱の総額は表示しません。</p>
+<div id="fine-form"></div>
+<div id="fine-summary"></div>
+<h2>未入金の明細</h2><div id="fine-list"></div>
+</section>
+
+<!-- 設定 -->
+<section class="tab" id="tab-settings">
+<h2>設定</h2>
+<div class="card">
+<label>バックエンドURL（Apps Script WebアプリのURL）</label>
+<input id="backend-url" placeholder="https://script.google.com/macros/s/.../exec">
+<p class="mut">未設定の間はサンプルデータ表示モード（この端末だけに保存）になります。設定すると全員で同じデータを共有できます。URLはこの端末に保存されます。全員の端末で同じURLを設定してください。</p>
+<div class="row"><button onclick="saveBackend()">保存して再読込</button>
+<button class="ghost" onclick="reloadData()">データを再読込</button></div>
+<div class="msg" id="settings-msg"></div>
+</div>
+<div class="card">
+<b>メンバー</b>
+<p class="mut">連／西井剛生／布川（ぬの）／三須温希（あつき）／田中秀平（オブザーバー）<br>年度：4月1日〜3月31日</p>
+</div>
+</section>
+</main>
+
+<nav id="nav"></nav>
+
+<script>
+"use strict";
+const MEMBERS=["連","西井剛生","布川（ぬの）","三須温希（あつき）","田中秀平"];
+const TYPES={monthly:"月間",half:"半年",annual:"年間"};
+const COLLECTIONS=["goals","penalties","master","events","body","topics","fines"];
+let DB={goals:[],penalties:[],master:[],events:[],body:[],topics:[],fines:[]};
+let calCursor=new Date(); calCursor.setDate(1);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const todayStr=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const yen=n=>"¥"+Number(n||0).toLocaleString("ja-JP");
+const backendUrl=()=>localStorage.getItem("konma_backend_url")||"";
+
+/* ---------- サンプルデータ ---------- */
+function sampleData(){
+  const ym=todayStr().slice(0,7);
+  return {
+    goals:[
+      {id:"s1",person:"連",type:"monthly",period:ym,title:"（サンプル）ベンチプレス130kgに挑戦",kuchisu:2,status:"pending",note:""},
+      {id:"s2",person:"西井剛生",type:"monthly",period:ym,title:"（サンプル）週3回ランニング",kuchisu:1,status:"success",note:""},
+      {id:"s3",person:"布川（ぬの）",type:"annual",period:"2026年度",title:"（サンプル）資格取得",kuchisu:5,status:"pending",note:""}
+    ],
+    penalties:[
+      {id:"s4",person:"三須温希（あつき）",type:"monthly",period:ym,dice:"7",content:"（サンプル）罰符の内容",status:"pending",due:"",doneDate:""}
+    ],
+    master:[
+      {id:"s5",type:"monthly",dice:"7",person:"",count:"1",content:"（サンプル）全員共通・1回目の罰符"}
+    ],
+    events:[
+      {id:"s6",date:"2026-12-31",title:"成果報告会",kind:"meet",note:""}
+    ],
+    body:[
+      {id:"s7",person:"連",date:ym+"-01",weight:80,fatMass:16,muscleMass:32},
+      {id:"s8",person:"連",date:todayStr(),weight:79,fatMass:15.2,muscleMass:32.4}
+    ],
+    topics:[
+      {id:"s9",kind:"agenda",title:"（サンプル）次回集まる場所",detail:"",status:"open",date:todayStr()},
+      {id:"s10",kind:"rule",title:"（サンプル）失敗時はチンチロで罰金を決める",detail:"",status:"decided",date:todayStr()}
+    ],
+    fines:[
+      {id:"s11",person:"連",date:todayStr(),reason:"（サンプル）月間目標失敗",amount:1000,paid:false}
+    ]
+  };
+}
+
+/* ---------- データ入出力 ---------- */
+async function loadData(){
+  const url=backendUrl();
+  if(!url){
+    const saved=localStorage.getItem("konma_sample_db");
+    DB=saved?JSON.parse(saved):sampleData();
+    $("modebar").style.display="block";
+    $("modebar").textContent="サンプルデータ表示モード（この端末だけに保存）。共有するには設定タブでバックエンドURLを入れてください。";
+    render();return;
+  }
+  $("modebar").style.display="block";$("modebar").textContent="読み込み中…";
+  try{
+    const r=await fetch(url+"?action=all");
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error||"取得失敗");
+    COLLECTIONS.forEach(c=>DB[c]=j.data[c]||[]);
+    $("modebar").style.display="none";
+  }catch(e){
+    $("modebar").textContent="データ取得に失敗しました: "+e.message;
+  }
+  render();
+}
+async function persist(collection,record,deleted){
+  const url=backendUrl();
+  if(!url){localStorage.setItem("konma_sample_db",JSON.stringify(DB));return;}
+  const body=deleted?{action:"delete",collection,id:record.id}:{action:"upsert",collection,record};
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(!j.ok)throw new Error(j.error||"保存失敗");
+}
+async function saveRecord(collection,record){
+  const arr=DB[collection];const i=arr.findIndex(x=>x.id===record.id);
+  if(i>=0)arr[i]=record;else arr.push(record);
+  render();
+  try{await persist(collection,record,false);}catch(e){alert("保存に失敗しました: "+e.message);loadData();}
+}
+async function deleteRecord(collection,id){
+  if(!confirm("削除しますか？"))return;
+  DB[collection]=DB[collection].filter(x=>x.id!==id);render();
+  try{await persist(collection,{id},true);}catch(e){alert("削除に失敗しました: "+e.message);loadData();}
+}
+function reloadData(){loadData();}
+function saveBackend(){
+  const v=$("backend-url").value.trim();
+  if(v)localStorage.setItem("konma_backend_url",v);else localStorage.removeItem("konma_backend_url");
+  $("settings-msg").textContent="保存しました。";
+  loadData();
+}
+
+/* ---------- 共通部品 ---------- */
+function personOptions(sel){return MEMBERS.map(m=>`<option ${m===sel?"selected":""}>${esc(m)}</option>`).join("");}
+function typeOptions(sel){return Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v}</option>`).join("");}
+function goalCard(g){
+  const st=g.status==="success"?'<span class="tag blue">成功</span>':g.status==="fail"?'<span class="tag org">失敗</span>':'<span class="tag">未判定</span>';
+  return `<div class="card goal ${g.status}">
+    <div class="row"><b>${esc(g.person)}</b><span class="tag">${TYPES[g.type]||g.type}</span><span class="mut">${esc(g.period)}</span><span class="sp"></span>${st}</div>
+    <div>${esc(g.title)} <span class="mut">（${esc(g.kuchisu)}口）</span></div>
+    ${g.note?`<div class="mut">${esc(g.note)}</div>`:""}
+    <div class="row" style="margin-top:6px">
+      <button class="sm blue" onclick="setGoalStatus('${g.id}','success')">成功</button>
+      <button class="sm org" onclick="setGoalStatus('${g.id}','fail')">失敗</button>
+      <button class="sm ghost" onclick="setGoalStatus('${g.id}','pending')">未判定に戻す</button>
+      <button class="sm ghost" onclick="deleteRecord('goals','${g.id}')">削除</button>
+    </div></div>`;
+}
+function setGoalStatus(id,st){const g=DB.goals.find(x=>x.id===id);if(g)saveRecord("goals",{...g,status:st});}
+function penaltyCard(p){
+  const st=p.status==="done"?'<span class="tag done">実行済み</span>':'<span class="tag org">未実行</span>';
+  return `<div class="card">
+    <div class="row"><b>${esc(p.person)}</b><span class="tag">${TYPES[p.type]||p.type}</span><span class="mut">${esc(p.period)}</span>
+    ${p.dice?`<span class="tag">出目 ${esc(p.dice)}</span>`:""}<span class="sp"></span>${st}</div>
+    <div>${esc(p.content)}</div>
+    <div class="mut">${p.due?"実行予定: "+esc(p.due):""} ${p.doneDate?"実行日: "+esc(p.doneDate):""}</div>
+    <div class="row" style="margin-top:6px">
+      ${p.status==="done"
+        ?`<button class="sm ghost" onclick="setPenaltyStatus('${p.id}','pending')">未実行に戻す</button>`
+        :`<button class="sm" onclick="setPenaltyStatus('${p.id}','done')">実行済みにする</button>`}
+      <button class="sm ghost" onclick="deleteRecord('penalties','${p.id}')">削除</button>
+    </div></div>`;
+}
+function setPenaltyStatus(id,st){
+  const p=DB.penalties.find(x=>x.id===id);if(!p)return;
+  saveRecord("penalties",{...p,status:st,doneDate:st==="done"?todayStr():""});
+}
+function fineSummaryHtml(){
+  return MEMBERS.map(m=>{
+    const unpaid=DB.fines.filter(f=>f.person===m&&!f.paid).reduce((s,f)=>s+Number(f.amount||0),0);
+    return `<div class="card row"><b class="sp">${esc(m)}</b><span class="big">${yen(unpaid)}</span></div>`;
+  }).join("");
+}
+
+/* ---------- フォーム ---------- */
+let openForm="";
+function showForm(kind){
+  openForm=openForm===kind?"":kind;
+  ["goal","penalty","master","event","body","topic","fine"].forEach(k=>{
+    const el=$(k+"-form");if(el)el.innerHTML="";
+  });
+  if(!openForm)return;
+  const ym=todayStr().slice(0,7);
+  const forms={
+    goal:`<div class="card"><b>目標を追加</b>
+      <label>対象者</label><select id="f-person">${personOptions()}</select>
+      <div class="grid2"><div><label>種別</label><select id="f-type">${typeOptions("monthly")}</select></div>
+      <div><label>期間（例: ${ym} / 2026上半期 / 2026年度）</label><input id="f-period" value="${ym}"></div></div>
+      <label>目標内容</label><input id="f-title">
+      <div class="grid2"><div><label>口数</label><input id="f-kuchisu" type="number" value="1" min="0"></div>
+      <div><label>メモ</label><input id="f-note"></div></div>
+      <div class="row" style="margin-top:10px"><button onclick="submitGoal()">追加</button></div></div>`,
+    penalty:`<div class="card"><b>罰符を追加</b>
+      <label>対象者</label><select id="f-person" onchange="applyMaster()">${personOptions()}</select>
+      <div class="grid2"><div><label>種別</label><select id="f-type" onchange="applyMaster()">${typeOptions("monthly")}</select></div>
+      <div><label>期間（例: ${ym}）</label><input id="f-period" value="${ym}"></div></div>
+      <div class="grid2"><div><label>出目・数字</label><input id="f-dice" oninput="applyMaster()"></div>
+      <div><label>何回目か</label><input id="f-count" type="number" value="1" min="1" onchange="applyMaster()"></div></div>
+      <label>罰符の内容（マスタから自動入力・編集可）</label><input id="f-content">
+      <label>実行予定日</label><input id="f-due" type="date">
+      <div class="row" style="margin-top:10px"><button onclick="submitPenalty()">追加</button></div></div>`,
+    master:`<div class="card"><b>罰符マスタを追加</b>
+      <div class="grid2"><div><label>種別</label><select id="f-type">${typeOptions("monthly")}</select></div>
+      <div><label>出目・数字</label><input id="f-dice"></div></div>
+      <div class="grid2"><div><label>対象者（空欄＝全員共通）</label><select id="f-person"><option value="">全員共通</option>${personOptions()}</select></div>
+      <div><label>回数（1＝1回目、2＝2回目以降）</label><input id="f-count" type="number" value="1" min="1"></div></div>
+      <label>罰符の内容</label><input id="f-content">
+      <div class="row" style="margin-top:10px"><button onclick="submitMaster()">追加</button></div></div>`,
+    event:`<div class="card"><b>予定を追加</b>
+      <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${todayStr()}"></div>
+      <div><label>種類</label><select id="f-kind">
+        <option value="meet">集まる日</option><option value="penalty">罰符の実行日</option>
+        <option value="deadline">目標の締め日</option><option value="other">その他</option></select></div></div>
+      <label>タイトル</label><input id="f-title">
+      <label>メモ</label><input id="f-note">
+      <div class="row" style="margin-top:10px"><button onclick="submitEvent()">追加</button></div></div>`,
+    body:`<div class="card"><b>測定を記録</b>
+      <label>対象者</label><select id="f-person">${personOptions()}</select>
+      <label>測定日</label><input id="f-date" type="date" value="${todayStr()}">
+      <div class="grid2"><div><label>体重（kg）</label><input id="f-weight" type="number" step="0.1"></div>
+      <div><label>体脂肪量（kg）</label><input id="f-fatMass" type="number" step="0.1"></div></div>
+      <label>筋肉量（kg）</label><input id="f-muscleMass" type="number" step="0.1">
+      <div class="row" style="margin-top:10px"><button onclick="submitBody()">記録</button></div></div>`,
+    topic:`<div class="card"><b>議題・ルールを追加</b>
+      <label>種類</label><select id="f-kind"><option value="agenda">未解決の議題</option><option value="rule">決めたルール</option></select>
+      <label>タイトル</label><input id="f-title">
+      <label>詳細</label><textarea id="f-detail" rows="3"></textarea>
+      <div class="row" style="margin-top:10px"><button onclick="submitTopic()">追加</button></div></div>`,
+    fine:`<div class="card"><b>罰金を追加</b>
+      <label>対象者</label><select id="f-person">${personOptions()}</select>
+      <div class="grid2"><div><label>日付</label><input id="f-date" type="date" value="${todayStr()}"></div>
+      <div><label>金額（円）</label><input id="f-amount" type="number" min="0"></div></div>
+      <label>理由（例: 月間目標失敗・チンチロ）</label><input id="f-reason">
+      <div class="row" style="margin-top:10px"><button onclick="submitFine()">追加</button></div></div>`
+  };
+  $(kind+"-form").innerHTML=forms[kind]||"";
+}
+function val(id){const e=$(id);return e?e.value.trim():"";}
+function submitGoal(){if(!val("f-title"))return alert("目標内容を入れてください");
+  saveRecord("goals",{id:uid(),person:val("f-person"),type:val("f-type"),period:val("f-period"),title:val("f-title"),kuchisu:Number(val("f-kuchisu")||0),status:"pending",note:val("f-note")});openForm="";}
+function applyMaster(){
+  const type=val("f-type"),dice=val("f-dice"),person=val("f-person"),count=Number(val("f-count")||1);
+  if(!dice)return;
+  const cands=DB.master.filter(m=>m.type===type&&String(m.dice)===dice);
+  const pick=cands.find(m=>m.person===person&&Number(m.count)===count)
+    ||cands.find(m=>m.person===person&&Number(m.count)<=count)
+    ||cands.find(m=>!m.person&&Number(m.count)===count)
+    ||cands.find(m=>!m.person&&Number(m.count)<=count);
+  if(pick&&$("f-content"))$("f-content").value=pick.content;
+}
+function submitPenalty(){if(!val("f-content"))return alert("罰符の内容を入れてください");
+  saveRecord("penalties",{id:uid(),person:val("f-person"),type:val("f-type"),period:val("f-period"),dice:val("f-dice"),content:val("f-content"),status:"pending",due:val("f-due"),doneDate:""});openForm="";}
+function submitMaster(){if(!val("f-dice")||!val("f-content"))return alert("出目と内容を入れてください");
+  saveRecord("master",{id:uid(),type:val("f-type"),dice:val("f-dice"),person:val("f-person"),count:Number(val("f-count")||1),content:val("f-content")});openForm="";}
+function submitEvent(){if(!val("f-title"))return alert("タイトルを入れてください");
+  saveRecord("events",{id:uid(),date:val("f-date"),kind:val("f-kind"),title:val("f-title"),note:val("f-note")});openForm="";}
+function submitBody(){
+  saveRecord("body",{id:uid(),person:val("f-person"),date:val("f-date"),weight:Number(val("f-weight")||0),fatMass:Number(val("f-fatMass")||0),muscleMass:Number(val("f-muscleMass")||0)});openForm="";}
+function submitTopic(){if(!val("f-title"))return alert("タイトルを入れてください");
+  const kind=val("f-kind");
+  saveRecord("topics",{id:uid(),kind,title:val("f-title"),detail:val("f-detail"),status:kind==="rule"?"decided":"open",date:todayStr()});openForm="";}
+function submitFine(){if(!val("f-amount"))return alert("金額を入れてください");
+  saveRecord("fines",{id:uid(),person:val("f-person"),date:val("f-date"),reason:val("f-reason"),amount:Number(val("f-amount")),paid:false});openForm="";}
+function markFinePaid(id){const f=DB.fines.find(x=>x.id===id);if(f&&confirm("貯金箱に入れたことにしますか？（金額は表示されなくなります）"))saveRecord("fines",{...f,paid:true});}
+function resolveTopic(id){const t=DB.topics.find(x=>x.id===id);if(t)saveRecord("topics",{...t,kind:"rule",status:"decided"});}
+
+/* ---------- 体組成スコア ---------- */
+function thresholds(){
+  return{fat:Number(localStorage.getItem("konma_th_fat")||0.5),muscle:Number(localStorage.getItem("konma_th_muscle")||0.3)};
+}
+function saveThresholds(){
+  localStorage.setItem("konma_th_fat",$("th-fat").value);
+  localStorage.setItem("konma_th_muscle",$("th-muscle").value);
+  render();
+}
+function bodyHtml(){
+  const th=thresholds();
+  return MEMBERS.map(m=>{
+    const rows=DB.body.filter(b=>b.person===m).sort((a,b)=>a.date<b.date?-1:1);
+    if(!rows.length)return `<div class="card"><b>${esc(m)}</b><div class="mut">記録なし</div></div>`;
+    const trs=rows.map((b,i)=>{
+      let judge='<span class="mut">基準</span>';
+      if(i>0){
+        const prev=rows[i-1];
+        const fatDiff=prev.fatMass-b.fatMass;      /* 減少幅（プラスが良い） */
+        const musDiff=b.muscleMass-prev.muscleMass; /* 増加幅（プラスが良い） */
+        const clear=fatDiff>=th.fat||musDiff>=th.muscle;
+        judge=`脂肪 ${fatDiff>=0?"−":"+"}${Math.abs(fatDiff).toFixed(1)}kg／筋肉 ${musDiff>=0?"+":"−"}${Math.abs(musDiff).toFixed(1)}kg `
+          +(clear?'<span class="score-clear">クリア</span>':'<span class="score-ng">未達</span>');
+      }
+      return `<tr><td>${esc(b.date)}</td><td>${b.weight}kg</td><td>${b.fatMass}kg</td><td>${b.muscleMass}kg</td><td>${judge}</td>
+        <td><button class="sm ghost" onclick="deleteRecord('body','${b.id}')">削除</button></td></tr>`;
+    }).join("");
+    return `<div class="card"><b>${esc(m)}</b>
+      <table><tr><th>日付</th><th>体重</th><th>体脂肪量</th><th>筋肉量</th><th>前回比・判定</th><th></th></tr>${trs}</table></div>`;
+  }).join("");
+}
+
+/* ---------- カレンダー ---------- */
+function moveMonth(n){calCursor.setMonth(calCursor.getMonth()+n);render();}
+function calendarHtml(){
+  const y=calCursor.getFullYear(),m=calCursor.getMonth();
+  $("cal-title").textContent=y+"年"+(m+1)+"月";
+  const first=new Date(y,m,1),startDay=first.getDay();
+  const days=new Date(y,m+1,0).getDate();
+  const kindLabel={meet:"集まり",penalty:"罰符",deadline:"締め日",other:"予定"};
+  let cells="";
+  for(let i=0;i<startDay;i++)cells+="<td></td>";
+  for(let d=1;d<=days;d++){
+    const ds=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");
+    const evs=DB.events.filter(e=>e.date===ds)
+      .map(e=>`<span class="ev ${e.kind}">${kindLabel[e.kind]||""} ${esc(e.title)}</span>`).join("");
+    cells+=`<td class="${ds===todayStr()?"today":""}"><span class="d">${d}</span>${evs}</td>`;
+    if((startDay+d)%7===0&&d<days)cells+="</tr><tr>";
+  }
+  return `<table class="cal"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>${cells}</tr></table>`;
+}
+
+/* ---------- 描画 ---------- */
+function render(){
+  const ym=todayStr().slice(0,7);
+  /* ホーム */
+  const hg=DB.goals.filter(g=>g.type==="monthly"&&g.period===ym);
+  $("home-goals").innerHTML=hg.length?hg.map(goalCard).join(""):'<div class="card mut">今月の目標はまだありません</div>';
+  const hp=DB.penalties.filter(p=>p.status==="pending");
+  $("home-penalties").innerHTML=hp.length?hp.map(penaltyCard).join(""):'<div class="card mut">未実行の罰符はありません</div>';
+  const he=DB.events.filter(e=>e.date>=todayStr()).sort((a,b)=>a.date<b.date?-1:1).slice(0,5);
+  $("home-events").innerHTML=he.length?he.map(e=>`<div class="card row"><b>${esc(e.date)}</b><span>${esc(e.title)}</span></div>`).join(""):'<div class="card mut">直近の予定はありません</div>';
+  $("home-fines").innerHTML=fineSummaryHtml();
+  /* 目標 */
+  const fp=$("goal-filter-person").value,ft=$("goal-filter-type").value;
+  const goals=DB.goals.filter(g=>(!fp||g.person===fp)&&(!ft||g.type===ft))
+    .sort((a,b)=>(a.period<b.period?1:-1));
+  $("goal-list").innerHTML=goals.length?goals.map(goalCard).join(""):'<div class="card mut">目標がありません</div>';
+  /* 罰符 */
+  const ps=$("pen-filter-status").value,pt=$("pen-filter-type").value;
+  const pens=DB.penalties.filter(p=>(!ps||p.status===ps)&&(!pt||p.type===pt))
+    .sort((a,b)=>(a.period<b.period?1:-1));
+  $("penalty-list").innerHTML=pens.length?pens.map(penaltyCard).join(""):'<div class="card mut">罰符がありません</div>';
+  $("master-list").innerHTML=DB.master.length
+    ?`<table><tr><th>種別</th><th>出目</th><th>対象者</th><th>回数</th><th>罰符</th><th></th></tr>`+
+      DB.master.map(m=>`<tr><td>${TYPES[m.type]||m.type}</td><td>${esc(m.dice)}</td><td>${esc(m.person||"全員共通")}</td>
+        <td>${Number(m.count)>=2?"2回目以降":"1回目"}</td><td>${esc(m.content)}</td>
+        <td><button class="sm ghost" onclick="deleteRecord('master','${m.id}')">削除</button></td></tr>`).join("")+"</table>"
+    :'<p class="mut">マスタはまだありません</p>';
+  /* カレンダー */
+  $("cal").innerHTML=calendarHtml();
+  const evs=[...DB.events].sort((a,b)=>a.date<b.date?-1:1);
+  $("event-list").innerHTML=evs.length?evs.map(e=>`<div class="card row"><b>${esc(e.date)}</b>
+    <span class="tag">${{meet:"集まる日",penalty:"罰符実行日",deadline:"締め日",other:"その他"}[e.kind]||e.kind}</span>
+    <span class="sp">${esc(e.title)} ${e.note?'<span class="mut">'+esc(e.note)+"</span>":""}</span>
+    <button class="sm ghost" onclick="deleteRecord('events','${e.id}')">削除</button></div>`).join("")
+    :'<div class="card mut">予定がありません</div>';
+  /* 体組成 */
+  const th=thresholds();$("th-fat").value=th.fat;$("th-muscle").value=th.muscle;
+  $("body-list").innerHTML=bodyHtml();
+  /* 議題・ルール */
+  const open=DB.topics.filter(t=>t.kind==="agenda"&&t.status==="open");
+  const rules=DB.topics.filter(t=>t.kind==="rule"||t.status==="decided");
+  $("topic-open").innerHTML=open.length?open.map(t=>`<div class="card"><b>${esc(t.title)}</b>
+    ${t.detail?`<div class="mut">${esc(t.detail)}</div>`:""}
+    <div class="row" style="margin-top:6px"><button class="sm" onclick="resolveTopic('${t.id}')">決定済みルールへ移す</button>
+    <button class="sm ghost" onclick="deleteRecord('topics','${t.id}')">削除</button></div></div>`).join("")
+    :'<div class="card mut">未解決の議題はありません</div>';
+  $("topic-rules").innerHTML=rules.length?rules.map(t=>`<div class="card"><b>${esc(t.title)}</b>
+    ${t.detail?`<div class="mut">${esc(t.detail)}</div>`:""}
+    <div class="row" style="margin-top:6px"><button class="sm ghost" onclick="deleteRecord('topics','${t.id}')">削除</button></div></div>`).join("")
+    :'<div class="card mut">ルールはまだありません</div>';
+  /* 貯金箱（未入金のみ表示） */
+  $("fine-summary").innerHTML=fineSummaryHtml();
+  const unpaid=DB.fines.filter(f=>!f.paid).sort((a,b)=>a.date<b.date?-1:1);
+  $("fine-list").innerHTML=unpaid.length?unpaid.map(f=>`<div class="card row">
+    <b>${esc(f.person)}</b><span class="mut">${esc(f.date)}</span><span class="sp">${esc(f.reason)}</span><b>${yen(f.amount)}</b>
+    <button class="sm" onclick="markFinePaid('${f.id}')">入れた</button>
+    <button class="sm ghost" onclick="deleteRecord('fines','${f.id}')">削除</button></div>`).join("")
+    :'<div class="card mut">未入金はありません</div>';
+  $("backend-url").value=backendUrl();
+}
+
+/* ---------- タブ ---------- */
+const TABS=[["home","🏠","ホーム"],["goals","🎯","目標"],["penalties","🎲","罰符"],["calendar","📅","予定"],
+  ["body","💪","体組成"],["topics","📝","議題"],["fines","🐷","貯金箱"],["settings","⚙️","設定"]];
+$("nav").innerHTML=TABS.map(([k,ic,label])=>`<button data-tab="${k}" onclick="switchTab('${k}')"><span class="ic">${ic}</span>${label}</button>`).join("");
+function switchTab(k){
+  document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on",s.id==="tab-"+k));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===k));
+  window.scrollTo(0,0);
+}
+$("goal-filter-person").innerHTML='<option value="">対象者：すべて</option>'+personOptions();
+switchTab("home");
+loadData();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
