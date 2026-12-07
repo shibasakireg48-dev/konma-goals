@@ -15,9 +15,17 @@
 :root{--bg:#f4f5f7;--card:#fff;--ink:#20242e;--mut:#6b7280;--line:#e2e4ea;--blue:#2563eb;--bluebg:#dbeafe;--org:#ea580c;--orgbg:#ffedd5;--ok:#15803d;--acc:#20242e}
 *{box-sizing:border-box}
 body{font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;margin:0;background:var(--bg);color:var(--ink);line-height:1.55;padding-bottom:76px}
-header{background:var(--acc);color:#fff;padding:14px 16px;position:sticky;top:0;z-index:5}
+header{background:var(--acc);color:#fff;padding:14px 16px;position:sticky;top:0;z-index:6;display:flex;gap:12px;align-items:center}
 header h1{font-size:18px;margin:0}
 header .sub{font-size:12px;opacity:.8}
+header .head-main{flex:1;min-width:0}
+#undo-btn{flex:none;background:#fff;color:var(--ink);font-weight:700}
+#undo-btn:disabled{opacity:.45;cursor:not-allowed}
+#undo-toast{position:fixed;left:14px;right:14px;bottom:86px;z-index:7;max-width:700px;margin:0 auto;background:#111827;color:#fff;border-radius:12px;padding:10px 12px;display:none;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#undo-toast.on{display:flex}
+#undo-toast .msg-text{flex:1;min-width:0}
+#undo-toast button{flex:none;background:#fff;color:#111827;font-weight:700}
+#undo-toast button.toast-close{background:transparent;color:#fff;padding:8px 4px}
 #modebar{font-size:12px;padding:6px 16px;background:#fef3c7;color:#92400e;display:none}
 main{max-width:760px;margin:0 auto;padding:14px 14px 30px}
 section.tab{display:none}section.tab.on{display:block}
@@ -81,13 +89,24 @@ nav .ic{display:block;font-size:18px;line-height:1.1}
 .minutes-body{white-space:pre-wrap;word-break:break-word;font-size:14px;background:#fafafa;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}
 details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 .msg{font-size:13px;color:#b91c1c;min-height:1.2em}
+.master-overview-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px;background:#fff;margin:8px 0 14px}
+table.master-overview{min-width:860px;width:100%;table-layout:fixed;font-size:13px}
+.master-overview th,.master-overview td{vertical-align:top;padding:8px;word-break:break-word}
+.master-overview thead th{text-align:center}
+.master-overview th:first-child,.master-overview td:first-child{position:sticky;left:0;z-index:1;width:76px;text-align:center;font-weight:800;background:#f8fafc}
+.master-overview thead th:first-child{z-index:2;background:#e5e7eb}
+.master-cell-line{margin:0 0 6px}.master-cell-line:last-child{margin-bottom:0}
+.master-empty{color:var(--mut);text-align:center}
 @media(max-width:480px){.grid2{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <header>
+<div class="head-main">
 <h1>積立コンマ</h1>
 <div class="sub">目標達成ゲーム（連・西井・ぬの・あつき／オブザーバー 田中）</div>
+</div>
+<button id="undo-btn" onclick="undoLast()" disabled>↩ 戻る</button>
 </header>
 <div id="modebar"></div>
 <main>
@@ -125,8 +144,11 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 </select></div>
 <div id="penalty-form"></div>
 <div id="penalty-list"></div>
+<h2>罰則一覧</h2>
+<p class="mut">月間・半年・年間ごとに、出目×対象者×回数（1回目／2回目以降）の罰符を表で一覧できます。横にスクロールできます。</p>
+<div id="master-overview"></div>
 <details>
-<summary>罰符マスタ（出目→罰符の対応表）</summary>
+<summary>罰符マスタを編集（追加・削除）</summary>
 <p class="mut">同じ出目でも人によって・回数によって罰符が変わる場合は、対象者と回数を指定して登録する。罰符を追加するとき、出目の数字を入れると種別・対象者・回数に合うマスタから内容が自動で入る。プルダウンでマスタから選ぶこともできる。</p>
 <button class="ghost" onclick="showForm('master')">＋ マスタを追加</button>
 <div id="master-form"></div>
@@ -211,6 +233,12 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:700}
 </section>
 </main>
 
+<div id="undo-toast" role="status" aria-live="polite">
+<span class="msg-text" id="undo-toast-text"></span>
+<button onclick="undoLast()">↩ 戻る</button>
+<button class="toast-close" onclick="hideUndoToast()" aria-label="閉じる">✕</button>
+</div>
+
 <nav id="nav"></nav>
 
 <script>
@@ -282,7 +310,7 @@ async function loadData(){
   }
   render();
 }
-async function persist(collection,record,deleted){
+async function persistNow(collection,record,deleted){
   const url=backendUrl();
   if(!url){localStorage.setItem("konma_sample_db",JSON.stringify(DB));return;}
   const body=deleted?{action:"delete",collection,id:record.id}:{action:"upsert",collection,record};
@@ -290,20 +318,129 @@ async function persist(collection,record,deleted){
   const j=await r.json();
   if(!j.ok)throw new Error(j.error||"保存失敗");
 }
+/* 保存・削除・取り消しを順番に送り、操作直後に戻しても前後が逆転しないようにする */
+let persistQueue=Promise.resolve();
+function persist(collection,record,deleted){
+  const task=persistQueue.then(()=>persistNow(collection,record,deleted));
+  persistQueue=task.catch(()=>{});
+  return task;
+}
+
+/* ---------- 戻る（取り消し） ---------- */
+const COLLECTION_LABELS={goals:"目標",penalties:"罰符",master:"罰符マスタ",events:"予定",body:"体組成の測定",topics:"議題・ルール・議事録",fines:"貯金箱の記録"};
+const cloneRecord=record=>record==null?null:JSON.parse(JSON.stringify(record));
+let undoStack=[];
+let undoToastTimer=null;
+function recordActionLabel(collection,before,after,deleted){
+  const name=COLLECTION_LABELS[collection]||"データ";
+  if(deleted)return name+"を削除しました";
+  if(!before)return name+"を追加しました";
+  if(collection==="goals"&&before.status!==after.status){
+    const label={success:"成功",fail:"失敗",pending:"挑戦中"}[after.status]||after.status;
+    return "目標を「"+label+"」に変更しました";
+  }
+  if(collection==="penalties"&&before.status!==after.status)
+    return after.status==="done"?"罰符を実行済みにしました":"罰符を未実行に戻しました";
+  if(collection==="topics"&&before.kind!==after.kind&&after.kind==="rule")
+    return "議題を決定済みルールへ移しました";
+  return name+"を変更しました";
+}
+function updateUndoUI(){
+  const btn=$("undo-btn");if(!btn)return;
+  btn.disabled=!undoStack.length;
+  btn.textContent=undoStack.length?"↩ 戻る（"+undoStack.length+"）":"↩ 戻る";
+  btn.title=undoStack.length?"直前の操作を取り消す："+undoStack[undoStack.length-1].label:"取り消せる操作はありません";
+}
+function hideUndoToast(){
+  const toast=$("undo-toast");if(toast)toast.classList.remove("on");
+  if(undoToastTimer){clearTimeout(undoToastTimer);undoToastTimer=null;}
+}
+function showUndoToast(message){
+  const toast=$("undo-toast"),text=$("undo-toast-text");
+  if(!toast||!text)return;
+  text.textContent=message;
+  toast.classList.add("on");
+  if(undoToastTimer)clearTimeout(undoToastTimer);
+  undoToastTimer=setTimeout(hideUndoToast,12000);
+}
+function pushUndo(entry){
+  undoStack.push(entry);
+  if(undoStack.length>50)undoStack.shift();
+  updateUndoUI();
+  showUndoToast(entry.label);
+}
+function removeUndoEntry(entry){
+  const i=undoStack.indexOf(entry);
+  if(i>=0)undoStack.splice(i,1);
+  updateUndoUI();
+  if(!undoStack.length)hideUndoToast();
+}
+function clearUndoHistory(){
+  undoStack=[];updateUndoUI();hideUndoToast();
+}
+async function undoLast(){
+  const entry=undoStack.pop();
+  if(!entry){updateUndoUI();return;}
+  updateUndoUI();
+  try{
+    if(entry.kind==="thresholds"){
+      if(entry.before.fat==null)localStorage.removeItem("konma_th_fat");
+      else localStorage.setItem("konma_th_fat",entry.before.fat);
+      if(entry.before.muscle==null)localStorage.removeItem("konma_th_muscle");
+      else localStorage.setItem("konma_th_muscle",entry.before.muscle);
+      render();
+    }else{
+      const arr=DB[entry.collection];
+      const i=arr.findIndex(x=>x.id===entry.id);
+      if(entry.before==null){
+        if(i>=0)arr.splice(i,1);
+        render();
+        await persist(entry.collection,{id:entry.id},true);
+      }else{
+        const restored=cloneRecord(entry.before);
+        if(i>=0)arr[i]=restored;
+        else arr.splice(Math.min(entry.index,arr.length),0,restored);
+        render();
+        await persist(entry.collection,restored,false);
+      }
+    }
+    if(undoStack.length)showUndoToast("取り消しました。さらに戻れます："+undoStack[undoStack.length-1].label);
+    else showUndoToast("取り消しました");
+    updateUndoUI();
+  }catch(e){
+    undoStack.push(entry);updateUndoUI();
+    alert("取り消しに失敗しました: "+e.message);loadData();
+  }
+}
 async function saveRecord(collection,record){
   const arr=DB[collection];const i=arr.findIndex(x=>x.id===record.id);
-  if(i>=0)arr[i]=record;else arr.push(record);
+  const before=i>=0?cloneRecord(arr[i]):null;
+  const saved=cloneRecord(record);
+  if(i>=0)arr[i]=saved;else arr.push(saved);
+  const entry={kind:"record",collection,id:saved.id,before,index:i>=0?i:arr.length-1,
+    label:recordActionLabel(collection,before,saved,false)};
+  pushUndo(entry);
   render();
-  try{await persist(collection,record,false);}catch(e){alert("保存に失敗しました: "+e.message);loadData();}
+  try{await persist(collection,saved,false);}
+  catch(e){removeUndoEntry(entry);alert("保存に失敗しました: "+e.message);loadData();}
 }
 async function deleteRecord(collection,id){
   if(!confirm("削除しますか？"))return;
-  DB[collection]=DB[collection].filter(x=>x.id!==id);render();
-  try{await persist(collection,{id},true);}catch(e){alert("削除に失敗しました: "+e.message);loadData();}
+  const arr=DB[collection];const i=arr.findIndex(x=>x.id===id);
+  if(i<0)return;
+  const before=cloneRecord(arr[i]);
+  arr.splice(i,1);
+  const entry={kind:"record",collection,id,before,index:i,
+    label:recordActionLabel(collection,before,null,true)};
+  pushUndo(entry);
+  render();
+  try{await persist(collection,{id},true);}
+  catch(e){removeUndoEntry(entry);alert("削除に失敗しました: "+e.message);loadData();}
 }
 function reloadData(){loadData();}
 function saveBackend(){
   const v=$("backend-url").value.trim();
+  clearUndoHistory();
   if(v)localStorage.setItem("konma_backend_url",v);else localStorage.removeItem("konma_backend_url");
   $("settings-msg").textContent="保存しました。";
   loadData();
@@ -612,8 +749,10 @@ function thresholds(){
   return{fat:Number(localStorage.getItem("konma_th_fat")||0.5),muscle:Number(localStorage.getItem("konma_th_muscle")||0.3)};
 }
 function saveThresholds(){
+  const before={fat:localStorage.getItem("konma_th_fat"),muscle:localStorage.getItem("konma_th_muscle")};
   localStorage.setItem("konma_th_fat",$("th-fat").value);
   localStorage.setItem("konma_th_muscle",$("th-muscle").value);
+  pushUndo({kind:"thresholds",before,label:"体組成のクリア条件を変更しました"});
   render();
 }
 function bodyHtml(){
@@ -688,6 +827,42 @@ function calendarHtml(){
   return `<table class="cal"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>${cells}</tr></table>`;
 }
 
+/* ---------- 罰則一覧（罰符マスタの表） ---------- */
+function compareDice(a,b){
+  const sa=String(a??""),sb=String(b??"");
+  const na=Number(sa),nb=Number(sb);
+  const aNum=sa.trim()!==""&&Number.isFinite(na),bNum=sb.trim()!==""&&Number.isFinite(nb);
+  if(aNum&&bNum)return na-nb;
+  if(aNum)return -1;
+  if(bNum)return 1;
+  return sa.localeCompare(sb,"ja",{numeric:true});
+}
+function masterOverviewHtml(){
+  const mainMembers=["連","西井剛生","布川（ぬの）","三須温希（あつき）"];
+  const extraPersons=[...new Set(DB.master.map(m=>String(m.person||"")).filter(p=>p&&!mainMembers.includes(p)))];
+  const persons=["",...mainMembers,...extraPersons];
+  return ["monthly","half","annual"].map(type=>{
+    const rows=DB.master.filter(m=>m.type===type);
+    if(!rows.length)return `<h3>${TYPES[type]}の罰則</h3><div class="card mut">${TYPES[type]}の罰符マスタはまだありません</div>`;
+    const diceValues=[...new Set(rows.map(m=>String(m.dice??"")))].sort(compareDice);
+    const head=persons.map(p=>`<th>${esc(p||"全員共通")}</th>`).join("");
+    const body=diceValues.map(dice=>{
+      const cells=persons.map(person=>{
+        const items=rows.filter(m=>String(m.dice??"")===dice&&String(m.person||"")===person)
+          .slice().sort((a,b)=>Number(a.count)-Number(b.count));
+        if(!items.length)return '<td class="master-empty">—</td>';
+        const lines=items.map(m=>`<div class="master-cell-line"><span class="tag">${Number(m.count)>=2?"2回目以降":"1回目"}</span> ${esc(m.content)}</div>`).join("");
+        return `<td>${lines}</td>`;
+      }).join("");
+      return `<tr><td>${esc(dice||"（未設定）")}</td>${cells}</tr>`;
+    }).join("");
+    return `<h3>${TYPES[type]}の罰則</h3>
+      <div class="master-overview-wrap"><table class="master-overview">
+      <colgroup><col style="width:76px">${persons.map(()=>"<col>").join("")}</colgroup>
+      <thead><tr><th>出目</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  }).join("");
+}
+
 /* ---------- 描画 ---------- */
 function render(){
   const ym=todayStr().slice(0,7);
@@ -709,9 +884,15 @@ function render(){
   const pens=DB.penalties.filter(p=>(!ps||p.status===ps)&&(!pt||p.type===pt))
     .sort((a,b)=>(a.period<b.period?1:-1));
   $("penalty-list").innerHTML=pens.length?pens.map(penaltyCard).join(""):'<div class="card mut">罰符がありません</div>';
-  $("master-list").innerHTML=DB.master.length
+  $("master-overview").innerHTML=masterOverviewHtml();
+  const masterRows=DB.master.slice().sort((a,b)=>
+    ["monthly","half","annual"].indexOf(a.type)-["monthly","half","annual"].indexOf(b.type)
+    ||compareDice(a.dice,b.dice)
+    ||String(a.person||"").localeCompare(String(b.person||""),"ja")
+    ||Number(a.count)-Number(b.count));
+  $("master-list").innerHTML=masterRows.length
     ?`<table><tr><th>種別</th><th>出目</th><th>対象者</th><th>回数</th><th>罰符</th><th></th></tr>`+
-      DB.master.map(m=>`<tr><td>${TYPES[m.type]||m.type}</td><td>${esc(m.dice)}</td><td>${esc(m.person||"全員共通")}</td>
+      masterRows.map(m=>`<tr><td>${TYPES[m.type]||m.type}</td><td>${esc(m.dice)}</td><td>${esc(m.person||"全員共通")}</td>
         <td>${Number(m.count)>=2?"2回目以降":"1回目"}</td><td>${esc(m.content)}</td>
         <td><button class="sm ghost" onclick="deleteRecord('master','${m.id}')">削除</button></td></tr>`).join("")+"</table>"
     :'<p class="mut">マスタはまだありません</p>';
@@ -769,6 +950,7 @@ function switchTab(k){
 }
 $("goal-filter-person").innerHTML='<option value="">対象者：すべて</option>'+personOptions();
 switchTab("home");
+updateUndoUI();
 loadData();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
